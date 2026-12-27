@@ -12,7 +12,8 @@ START
    If Windows shows "Windows protected your PC": this program isn't signed.
    Only go on if you trust whoever gave it to you: More info > Run anyway.
 3. If Windows asks whether NetPoP can use the network, allow it on private networks.
-4. On the title screen press F2: that is the list of rooms.
+4. Press any key to close the first screen. Then, on the title screen,
+   press F2: that is the list of rooms.
 
 
 PLAY ONLINE (F2)

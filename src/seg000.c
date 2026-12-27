@@ -2445,8 +2445,10 @@ void show_quotes() {
 const rect_type splash_text_1_rect = {0, 0, 50, 320};
 const rect_type splash_text_2_rect = {50, 0, 200, 320};
 
-const char* splash_text_1 = "SDLPoP " SDLPOP_VERSION;
+const char* splash_text_1 = "NetPoP\nbased on SDLPoP " SDLPOP_VERSION; // NetPoP
 const char* splash_text_2 =
+		"On the title screen, press F2 to play online.\n" // NetPoP
+		"\n"
 		"In-game, Esc opens a settings/quicksave menu.\n"
 		"\n"
 #ifdef USE_REPLAY
@@ -2454,11 +2456,9 @@ const char* splash_text_2 =
 		"To view replays, press Tab on the title screen.\n"
 		"\n"
 #endif
-		"Edit SDLPoP.ini to customize SDLPoP.\n"
-		"Mods also work with SDLPoP.\n"
+		"Edit SDLPoP.ini to customize the game.\n"
 		"\n"
-		"For more information, read README.md.\n"
-		"Questions? Visit https://forum.princed.org\n"
+		"For more information, read README.txt.\n"
 		"\n"
 		"Press any key to continue...";
 
