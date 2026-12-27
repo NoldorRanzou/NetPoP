@@ -26,6 +26,26 @@ typedef enum net_game_mode_type {
 	NET_GAME_DEATHMATCH,
 } net_game_mode_type;
 
+typedef enum net_potions_type {
+	NET_POTIONS_ALL,
+	NET_POTIONS_ORIGINAL, // without strength, shield and shadow
+	NET_POTIONS_HEALING,  // only healing, extra life and the one that opens the gate
+	NET_POTIONS_NONE,
+} net_potions_type;
+
+// Rules of a deathmatch. The host sends them to the others when the match starts.
+typedef struct net_match_type {
+	int kills;       // -kills: the match ends when somebody gets this many. 0 = no limit
+	int minutes;     // -minutes: longest duration. 0 = no limit
+	int potion_time; // -potiontime: seconds until a potion comes back. 0 = never
+	int potions;     // -potions: NET_POTIONS_*
+	int health;      // -health: hit points when starting and coming back
+	int respawn;     // -respawn: seconds until a dead player comes back
+	int shield;      // -shield: seconds of protection after coming back
+	int suicide;     // -suicide: 1 = dying alone takes one point
+	int unarmed;     // -unarmed: 1 = a hit kills whoever has the sword put away, as in the original game
+} net_match_type;
+
 typedef struct net_config_type {
 	net_mode_type mode;
 	uint16_t port;
@@ -35,11 +55,13 @@ typedef struct net_config_type {
 	char levelset_path[NET_PATH_SIZE]; // empty = original levels
 	// Only the host's choices count:
 	net_game_mode_type game_mode; // -mode
-	int kills;   // -kills: a deathmatch ends when somebody gets this many
-	int minutes; // -minutes: longest duration of a deathmatch
+	net_match_type match;
 } net_config_type;
 
 extern net_config_type net_config;
+
+// Returns false if any rule is out of range.
+bool net_match_is_valid(const net_match_type* match);
 
 // Reads NetPoP's options and REMOVES them from argv, so SDLPoP doesn't mistake them for its own
 // (for example, SDLPoP treats any option that starts with "-h" as "-help").

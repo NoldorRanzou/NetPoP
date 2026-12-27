@@ -189,10 +189,11 @@ bool net_game_may_start(void) {
 void net_game_new_game(int level) {
 	if (net_config.mode == NET_MODE_HOST && level > 0 && !demo_mode) {
 		if (net_config.game_mode == NET_GAME_DEATHMATCH) {
-			rem_min = (short)net_dm_get_minutes();
+			// Negative minutes: the clock counts the time that has passed, without a limit.
+			rem_min = (short)(net_config.match.minutes > 0 ? net_config.match.minutes : -1);
 			rem_tick = 719;
 		}
-		net_race_type race = {.level = (uint8_t)level, .minutes = rem_min, .ticks = rem_tick};
+		net_race_type race = {.level = (uint8_t)level, .minutes = rem_min, .ticks = rem_tick, .match = net_config.match};
 		net_start_race(&race);
 	}
 	if (clock_pending) {

@@ -8,14 +8,29 @@ module.exports = function () {
     const multi = ['multiplayer'];
     const multiAndSingle = ['multiplayer', 'singleplayer'];
 
-    // Only for deathmatch
+    // Rules of a deathmatch. Only the host chooses them; NetPoP sends them to the others.
+    // Those left empty use NetPoP's default value.
+    const number = (order, option, label, min, max, delta, description) => ({order, modeSupport: multi, type: 'numrange',
+        for: 'host-only-shared', label, optional: true, min, max, delta, description, value: c => [option, String(c.value)]});
     const matchParameters = {
-        kills: {order: 20, modeSupport: multi, type: 'numrange', for: 'host-only-shared', label: 'Kills',
-            optional: true, min: 1, max: 99, delta: 1,
-            description: 'Kills to win a match (10 if empty)', value: c => ['-kills', String(c.value)]},
-        minutes: {order: 21, modeSupport: multi, type: 'numrange', for: 'host-only-shared', label: 'Minutes',
-            optional: true, min: 1, max: 60, delta: 1,
-            description: 'Longest duration of a match (10 if empty)', value: c => ['-minutes', String(c.value)]},
+        kills: number(20, '-kills', 'Kills', 0, 99, 1, 'Kills to win a match (0 = no limit). Default: 10'),
+        minutes: number(21, '-minutes', 'Minutes', 0, 60, 1, 'Longest duration of a match (0 = no limit). Default: 10'),
+        potions: {order: 22, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Potions', optional: true,
+            description: 'Which potions there are in the arena. Default: all',
+            value: c => ['-potions', c.value],
+            choices: [{label: 'All', value: 'all'}, {label: 'Original ones', value: 'original'},
+                {label: 'Healing only', value: 'healing'}, {label: 'None', value: 'none'}]},
+        potiontime: number(23, '-potiontime', 'Potion Time', 0, 300, 5,
+            'Seconds until a potion comes back (0 = never). The extra life takes three times as long. Default: 20'),
+        health: number(24, '-health', 'Health', 1, 10, 1, 'Hit points of each player. Default: 3'),
+        respawn: number(25, '-respawn', 'Respawn Time', 1, 30, 1, 'Seconds until a dead player comes back. Default: 3'),
+        shield: number(26, '-shield', 'Shield Time', 0, 10, 1, 'Seconds of protection after coming back. Default: 2'),
+        suicide: {order: 27, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Suicide Penalty', optional: true,
+            description: 'Dying without another player\'s help costs 1 kill. Default: on',
+            value: c => ['-suicide', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},
+        unarmed: {order: 28, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Unarmed Kill', optional: true,
+            description: 'One hit kills a player whose sword is put away, as in the original game. Default: off',
+            value: c => ['-unarmed', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},
     };
 
     function makeExec(label, maxPlayers, mode) {

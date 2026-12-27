@@ -19,7 +19,6 @@ parries and turns around as in the original game.
 // Scores and match status, sent by the host now and then.
 typedef struct net_dm_status_type {
 	int16_t scores[NET_MAX_PLAYERS];
-	uint8_t kills_to_win;
 	uint8_t is_over;
 	uint8_t winner; // 0xFF = draw
 } net_dm_status_type;
@@ -39,7 +38,6 @@ void net_dm_set_status(const net_dm_status_type* status);
 // ---- Called by net_game.c ----
 void net_dm_set_paused(bool paused);
 bool net_dm_take_restart(void); // host: returns true once when a new match must start
-int net_dm_get_minutes(void);
 
 // ---- Called by the game ----
 

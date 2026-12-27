@@ -13,9 +13,46 @@ net_config_type net_config = {
 	.port = NET_DEFAULT_PORT,
 	.player_name = "Player",
 	.room_name = "NetPoP room",
-	.kills = 10,
-	.minutes = 10,
+	.match = {
+		.kills = 10,
+		.minutes = 10,
+		.potion_time = 20,
+		.potions = NET_POTIONS_ALL,
+		.health = 3,
+		.respawn = 3,
+		.shield = 2,
+		.suicide = 1,
+		.unarmed = 0,
+	},
 };
+
+static const struct {
+	const char* option;
+	int* value;
+	int min, max;
+} match_numbers[] = {
+	{"-kills",      &net_config.match.kills,       0,  99},
+	{"-minutes",    &net_config.match.minutes,     0,  60},
+	{"-potiontime", &net_config.match.potion_time, 0, 300},
+	{"-health",     &net_config.match.health,      1,  10},
+	{"-respawn",    &net_config.match.respawn,     1,  30},
+	{"-shield",     &net_config.match.shield,      0,  10},
+	{"-suicide",    &net_config.match.suicide,     0,   1},
+	{"-unarmed",    &net_config.match.unarmed,     0,   1},
+};
+#define MATCH_NUMBER_COUNT ((int)(sizeof(match_numbers) / sizeof(match_numbers[0])))
+
+// In the order of net_potions_type.
+static const char* const potion_names[] = {"all", "original", "healing", "none"};
+
+bool net_match_is_valid(const net_match_type* match) {
+	for (int i = 0; i < MATCH_NUMBER_COUNT; ++i) {
+		// The table points to net_config: look at the same place of "match".
+		int value = *(const int*)((const char*)match + ((const char*)match_numbers[i].value - (const char*)&net_config.match));
+		if (value < match_numbers[i].min || value > match_numbers[i].max) return false;
+	}
+	return match->potions >= NET_POTIONS_ALL && match->potions <= NET_POTIONS_NONE;
+}
 
 static bool parse_port(const char* text, uint16_t* port) {
 	char* end = NULL;
@@ -25,10 +62,10 @@ static bool parse_port(const char* text, uint16_t* port) {
 	return true;
 }
 
-static bool parse_number(const char* text, int max, int* number) {
+static bool parse_number(const char* text, int min, int max, int* number) {
 	char* end = NULL;
 	long value = strtol(text, &end, 10);
-	if (end == text || *end != '\0' || value < 1 || value > max) return false;
+	if (end == text || *end != '\0' || value < min || value > max) return false;
 	*number = (int)value;
 	return true;
 }
@@ -94,10 +131,12 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 		bool is_room = strcmp(option, "-room") == 0;
 		bool is_levelset = strcmp(option, "-levelset") == 0;
 		bool is_mode = strcmp(option, "-mode") == 0;
-		bool is_kills = strcmp(option, "-kills") == 0;
-		bool is_minutes = strcmp(option, "-minutes") == 0;
+		bool is_potions = strcmp(option, "-potions") == 0;
+		int number = 0;
+		while (number < MATCH_NUMBER_COUNT && strcmp(option, match_numbers[number].option) != 0) ++number;
+		bool is_number = number < MATCH_NUMBER_COUNT;
 
-		if (!is_connect && !is_name && !is_room && !is_levelset && !is_mode && !is_kills && !is_minutes) {
+		if (!is_connect && !is_name && !is_room && !is_levelset && !is_mode && !is_potions && !is_number) {
 			argv[kept++] = argv[i]; // not ours: leave it for SDLPoP
 			continue;
 		}
@@ -126,12 +165,21 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 				snprintf(error, error_size, "The mode \"%.100s\" is not valid. Use \"race\", \"coop\" or \"deathmatch\".", value);
 				return false;
 			}
-		} else if (is_kills || is_minutes) {
-			int max = is_kills ? 99 : 60;
-			if (!parse_number(value, max, is_kills ? &net_config.kills : &net_config.minutes)) {
-				snprintf(error, error_size, "The value \"%.100s\" is not valid for %s. It must be a number between 1 and %d.", value, option, max);
+		} else if (is_number) {
+			int min = match_numbers[number].min;
+			int max = match_numbers[number].max;
+			if (!parse_number(value, min, max, match_numbers[number].value)) {
+				snprintf(error, error_size, "The value \"%.100s\" is not valid for %s. It must be a number between %d and %d.", value, option, min, max);
 				return false;
 			}
+		} else if (is_potions) {
+			int kind = NET_POTIONS_ALL;
+			while (kind <= NET_POTIONS_NONE && strcmp(value, potion_names[kind]) != 0) ++kind;
+			if (kind > NET_POTIONS_NONE) {
+				snprintf(error, error_size, "The value \"%.100s\" is not valid for -potions. Use \"all\", \"original\", \"healing\" or \"none\".", value);
+				return false;
+			}
+			net_config.match.potions = kind;
 		} else {
 			ok = copy_text(net_config.levelset_path, sizeof(net_config.levelset_path), value);
 		}

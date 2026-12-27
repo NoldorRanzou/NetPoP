@@ -8,6 +8,8 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "net_cli.h"
+
 #define NET_MAX_PLAYERS 8
 #define NET_MAX_COOP_PLAYERS 4
 #define NET_GAME_END 16 // "level" number that means the whole game was finished
@@ -69,6 +71,7 @@ typedef struct net_race_type {
 	uint8_t level; // starting level
 	int minutes;   // remaining time, like SDLPoP's rem_min and rem_tick
 	int ticks;
+	net_match_type match; // only used in deathmatch
 } net_race_type;
 
 typedef struct net_place_type {

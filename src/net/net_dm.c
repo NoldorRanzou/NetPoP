@@ -10,17 +10,14 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 // Durations in frames: the game runs at 12 frames per second.
 #define SECONDS(n) ((n) * 12)
-#define RESPAWN_FRAMES SECONDS(3)
-#define SPAWN_SHIELD_FRAMES SECONDS(2)
 #define SHIELD_FRAMES SECONDS(10)
 #define SHADOW_FRAMES SECONDS(15)
 #define FEATHER_FRAMES SECONDS(19)
 #define INVERT_FRAMES SECONDS(10)
 #define CREDIT_FRAMES SECONDS(3)       // a fall counts for whoever has hit us in this time
 #define MATCH_OVER_FRAMES SECONDS(10)
-#define POTION_FRAMES SECONDS(20)      // items and floors come back after this long
-#define LIFE_POTION_FRAMES SECONDS(60)
-#define TILE_FRAMES SECONDS(30)
+#define LIFE_POTION_FACTOR 3           // the extra life takes longer than the other potions to come back
+#define TILE_FRAMES SECONDS(30)        // floors come back after this long
 #define NOBODY 0xFF
 
 enum {
@@ -35,7 +32,7 @@ enum {
 enum { POTION_LIFE = 2, POTION_FEATHER, POTION_INVERT, POTION_POISON, POTION_OPEN, POTION_STRENGTH, POTION_SHIELD, POTION_SHADOW };
 
 static int scores[NET_MAX_PLAYERS];
-static int kills_to_win;
+static net_match_type rules;
 static bool match_over;
 static int winner;
 static int match_over_frames;
@@ -135,10 +132,10 @@ static void draw_my_hp(void) {
 static void spawn(bool full_health) {
 	if (spawn_count > 0) net_coop_put_kid_at(choose_spawn());
 	clear_effects();
-	spawn_shield = SPAWN_SHIELD_FRAMES;
+	spawn_shield = SECONDS(rules.shield);
 	dead_frames = 0;
 	if (full_health) {
-		hitp_max = hitp_curr = custom->start_hitp;
+		hitp_max = hitp_curr = (word)rules.health;
 		hitp_delta = 0;
 		draw_my_hp();
 	}
@@ -195,9 +192,9 @@ static void apply_death(int victim, int killer) {
 		snprintf(text, sizeof(text), " KILLED %s", victim_name);
 		net_game_show_message(net_game_get_name(killer), text);
 		if (killer == net_get_my_id()) play_sound(sound_37_victory);
-		if (net_get_my_id() == 0 && scores[killer] >= kills_to_win) host_end_match(killer);
+		if (net_get_my_id() == 0 && rules.kills > 0 && scores[killer] >= rules.kills) host_end_match(killer);
 	} else {
-		--scores[victim];
+		if (rules.suicide) --scores[victim];
 		net_game_show_message(net_game_get_name(victim), " DIED ALONE");
 	}
 }
@@ -212,7 +209,7 @@ static void report_my_death(void) {
 // The clock follows the one of the network, and never gets to zero: the original game would end.
 static void sync_clock(void) {
 	net_race_type race;
-	if (!net_get_race(&race)) return;
+	if (!net_get_race(&race) || race.minutes <= 0) return; // no limit
 	int left = (race.minutes - 1) * 720 + race.ticks;
 	int mine = (rem_min - 1) * 720 + rem_tick;
 	if (net_get_my_id() == 0 && left <= SECONDS(1)) host_time_is_up();
@@ -242,7 +239,8 @@ static void host_restore_tiles(void) {
 			continue;
 		}
 		bool is_potion = (original->fg[i] & 0x1F) == tiles_10_potion;
-		int limit = !is_potion ? TILE_FRAMES : (original->bg[i] >> 3) == POTION_LIFE ? LIFE_POTION_FRAMES : POTION_FRAMES;
+		if (is_potion && rules.potion_time == 0) continue;
+		int limit = !is_potion ? TILE_FRAMES : SECONDS(rules.potion_time) * ((original->bg[i] >> 3) == POTION_LIFE ? LIFE_POTION_FACTOR : 1);
 		if (++tile_frames[i] < limit) continue;
 		int room = i / 30 + 1;
 		int tilepos = i % 30;
@@ -321,7 +319,7 @@ static void get_hurt(int from, bool strong) {
 	}
 	hitp_delta = 0;
 	loadkid_and_opp();
-	Char.sword = sword_2_drawn; // otherwise, a single hit would kill
+	if (!rules.unarmed) Char.sword = sword_2_drawn; // otherwise, a single hit would kill
 	hurt_by_sword();
 	savekid();
 	offguard = 0;
@@ -490,14 +488,12 @@ bool net_dm_shows_scores(void) {
 void net_dm_get_status(net_dm_status_type* status) {
 	memset(status, 0, sizeof(*status));
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) status->scores[id] = (int16_t)scores[id];
-	status->kills_to_win = (byte)kills_to_win;
 	status->is_over = match_over;
 	status->winner = (byte)winner;
 }
 
 void net_dm_set_status(const net_dm_status_type* status) {
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) scores[id] = status->scores[id];
-	kills_to_win = status->kills_to_win;
 	if (status->is_over) end_match(status->winner < NET_MAX_PLAYERS ? status->winner : NOBODY);
 }
 
@@ -507,7 +503,23 @@ void net_dm_fill_state(net_state_type* state) {
 
 // ---- Events of the game ----
 
+static bool is_potion_allowed(int potion) {
+	switch (rules.potions) {
+		case NET_POTIONS_NONE:     return false;
+		case NET_POTIONS_HEALING:  return potion == 1 || potion == POTION_LIFE || potion == POTION_OPEN;
+		case NET_POTIONS_ORIGINAL: return potion < POTION_STRENGTH;
+		default:                   return true;
+	}
+}
+
 void net_dm_before_level(void) {
+	net_race_type race;
+	rules = net_get_race(&race) ? race.match : net_config.match;
+	for (int i = 0; i < 720; ++i) {
+		if ((level.fg[i] & 0x1F) != tiles_10_potion || is_potion_allowed(level.bg[i] >> 3)) continue;
+		level.fg[i] = tiles_1_floor;
+		level.bg[i] = 0;
+	}
 	find_spawns();
 	memset(level.guards_tile, 0xFF, sizeof(level.guards_tile));
 }
@@ -516,7 +528,6 @@ void net_dm_level_loaded(void) {
 	memset(scores, 0, sizeof(scores));
 	memset(tile_frames, 0, sizeof(tile_frames));
 	memset(parried_frames, 0, sizeof(parried_frames));
-	kills_to_win = net_get_my_id() == 0 ? net_config.kills : 0; // the others will be told by the host
 	match_over = restart_wanted = false;
 	match_over_frames = 0;
 	winner = NOBODY;
@@ -524,11 +535,11 @@ void net_dm_level_loaded(void) {
 	last_strike_frame = 0;
 	must_spawn = died_while_away = false;
 	clear_effects();
-	spawn_shield = SPAWN_SHIELD_FRAMES;
+	spawn_shield = SECONDS(rules.shield);
 	dead_frames = 0;
 	have_sword = (word)-1;
 	need_level1_music = 0;
-	hitp_max = hitp_curr = custom->start_hitp;
+	hitp_max = hitp_curr = (word)rules.health;
 	if (spawn_count > 0) {
 		last_spawn = net_get_my_id() % spawn_count;
 		net_coop_place_kid(&spawns[last_spawn]);
@@ -555,10 +566,6 @@ bool net_dm_take_restart(void) {
 	return result;
 }
 
-int net_dm_get_minutes(void) {
-	return net_config.minutes;
-}
-
 void net_dm_tick(void) {
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
 		if (!is_playing(id)) scores[id] = 0;
@@ -574,7 +581,7 @@ void net_dm_tick(void) {
 			report_my_death();
 			clear_effects();
 		}
-		if (++dead_frames > RESPAWN_FRAMES && !match_over) must_spawn = true;
+		if (++dead_frames > SECONDS(rules.respawn) && !match_over) must_spawn = true;
 	} else {
 		dead_frames = 0;
 		if (give_up && !match_over) {
@@ -616,7 +623,7 @@ void net_dm_draw_scores(rect_type* drawn_rect) {
 	draw_rect_with_alpha(&box, color_0_black, 176);
 	rect_type line = {(short)(box.top + 5), (short)(box.left + 8), (short)(box.top + 15), (short)(box.right - 8)};
 	if (match_over) snprintf(text, sizeof(text), "NEXT MATCH SOON");
-	else if (kills_to_win > 0) snprintf(text, sizeof(text), "FIRST TO %d", kills_to_win);
+	else if (rules.kills > 0) snprintf(text, sizeof(text), "FIRST TO %d", rules.kills);
 	else snprintf(text, sizeof(text), "DEATHMATCH");
 	show_text_with_color(&line, halign_center, valign_top, text, color_14_brightyellow);
 	line.top += 3;

@@ -15,7 +15,7 @@ the host answers WELCOME, or disconnects it with one of the REASON_* codes.
 #include <string.h>
 
 #define PROTOCOL_MAGIC 0x504F504Eu // "NPOP"
-#define PROTOCOL_VERSION 4
+#define PROTOCOL_VERSION 5
 
 enum { CHANNEL_UNRELIABLE = 0, CHANNEL_RELIABLE = 1, CHANNEL_COUNT = 2 };
 
@@ -319,6 +319,9 @@ static void put_race(buffer_type* b) {
 	put_u8(b, now.level);
 	put_u32(b, (uint32_t)now.minutes);
 	put_u32(b, (uint32_t)now.ticks);
+	const net_match_type* m = &now.match;
+	const int rules[] = {m->kills, m->minutes, m->potion_time, m->potions, m->health, m->respawn, m->shield, m->suicide, m->unarmed};
+	for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); ++i) put_u16(b, (uint16_t)rules[i]);
 }
 
 static void add_place(int id, uint8_t level, int place) {
@@ -574,8 +577,11 @@ static void client_receive(buffer_type* in) {
 		info.level = get_u8(in);
 		info.minutes = (int)get_u32(in);
 		info.ticks = (int)get_u32(in);
+		net_match_type* m = &info.match;
+		int* const rules[] = {&m->kills, &m->minutes, &m->potion_time, &m->potions, &m->health, &m->respawn, &m->shield, &m->suicide, &m->unarmed};
+		for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); ++i) *rules[i] = get_u16(in);
 		if (in->error || info.level < 1 || info.level > 15 || info.minutes > 32767 || info.minutes < -32768 ||
-			info.ticks < 0 || info.ticks >= TICKS_PER_MINUTE) return;
+			info.ticks < 0 || info.ticks >= TICKS_PER_MINUTE || !net_match_is_valid(&info.match)) return;
 		begin_race(number, &info);
 		show_room_status();
 	} else if (type == PKT_PLACE && my_id >= 0) {
