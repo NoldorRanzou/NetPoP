@@ -10,7 +10,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 #include "net_cli.h"
 
-#define NET_PROTOCOL_VERSION 9 // must change when the messages do
+#define NET_PROTOCOL_VERSION 10 // must change when the messages do
 #define NET_MAX_PLAYERS 13 // seats in a room: 8 players, 4 spectators and the dedicated server
 #define NET_MAX_PLAYING 8
 #define NET_MAX_COOP_PLAYERS 4
@@ -125,6 +125,11 @@ bool net_take_guard(int id, net_guard_type* guard);
 
 // Name of a player, or an empty text.
 const char* net_get_player_name(int id);
+
+// Changes the name of the local player to the one in net_config, and tells the others.
+void net_update_my_name(void);
+// Returns true once when somebody has changed their name, also the local player.
+bool net_take_rename(int* id, char old_name[NET_NAME_SIZE]);
 
 // Returns true if there is another player with that number, even if we don't know where they are.
 bool net_player_exists(int id);

@@ -35,6 +35,7 @@ enum {
 	PKT_LEVEL,         // host -> client: number, contents. Only if the client has different levels
 	PKT_SPECTATOR,     // both ways: player, spectator
 	PKT_TEAM,          // client -> host: the team it wants. host -> clients: player, team
+	PKT_NAME,          // client -> host: name. host -> clients: player, name
 };
 
 enum {
@@ -94,6 +95,8 @@ static int place_count = 0;
 static net_game_mode_type game_mode = NET_GAME_RACE;
 static int max_spectators = 0;
 static bool has_teams = false;
+static int renamed_player = -1;
+static char renamed_from[NET_NAME_SIZE];
 // Player 0 of a dedicated server neither plays nor takes up a place. With video, it is a spectator that never leaves.
 static enum { SERVER_PLAYS, SERVER_HEADLESS, SERVER_WATCHES } server_kind = SERVER_PLAYS;
 static net_event_type events[512];
@@ -462,6 +465,22 @@ static int choose_team(int except_id) {
 	return counts[NET_TEAM_BLUE] < counts[NET_TEAM_RED] ? NET_TEAM_BLUE : NET_TEAM_RED;
 }
 
+static void rename_player(int id, const char* name) {
+	if (strcmp(players[id].name, name) == 0) return;
+	renamed_player = id;
+	memcpy(renamed_from, players[id].name, sizeof(renamed_from));
+	snprintf(players[id].name, sizeof(players[id].name), "%s", name);
+	printf("[net] %s is now %s\n", renamed_from, name);
+}
+
+static void host_send_name(int id) {
+	buffer_type out = {0};
+	put_u8(&out, PKT_NAME);
+	put_u8(&out, (uint8_t)id);
+	put_text(&out, players[id].name);
+	send_to_others(&out, id);
+}
+
 static void host_init_team(int id, int wanted) {
 	players[id].auto_team = has_teams && !is_team(wanted);
 	players[id].team = !has_teams ? 0 : (uint8_t)(is_team(wanted) ? wanted : choose_team(id));
@@ -535,6 +554,12 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 			if (in->error || !is_team(team)) return;
 			players[sender].auto_team = false;
 			host_change_team(sender, team);
+		} else if (type == PKT_NAME) {
+			char name[NET_NAME_SIZE];
+			get_text(in, name, sizeof(name));
+			if (in->error) return;
+			rename_player(sender, name);
+			host_send_name(sender);
 		}
 		return;
 	}
@@ -756,6 +781,12 @@ static void client_receive(buffer_type* in) {
 		int team = get_u8(in);
 		if (in->error || id >= NET_MAX_PLAYERS || !players[id].active || !has_teams || !is_team(team)) return;
 		players[id].team = (uint8_t)team;
+	} else if (type == PKT_NAME && my_id >= 0) {
+		char name[NET_NAME_SIZE];
+		int id = get_u8(in);
+		get_text(in, name, sizeof(name));
+		if (in->error || id >= NET_MAX_PLAYERS || !players[id].active) return;
+		rename_player(id, name);
 	} else if (type == PKT_LEVEL && my_id >= 0) {
 		int index = get_u8(in);
 		size_t size = in->size - in->pos;
@@ -1006,6 +1037,27 @@ void net_set_spectator(bool spectator) {
 	} else {
 		send_to(server_peer, &out);
 	}
+}
+
+void net_update_my_name(void) {
+	if (host == NULL || my_id < 0) return;
+	rename_player(my_id, net_config.player_name);
+	if (my_id == 0) {
+		host_send_name(0);
+		return;
+	}
+	buffer_type out = {0};
+	put_u8(&out, PKT_NAME);
+	put_text(&out, net_config.player_name);
+	send_to(server_peer, &out);
+}
+
+bool net_take_rename(int* id, char old_name[NET_NAME_SIZE]) {
+	if (renamed_player < 0) return false;
+	*id = renamed_player;
+	memcpy(old_name, renamed_from, sizeof(renamed_from));
+	renamed_player = -1;
+	return true;
 }
 
 bool net_has_teams(void) {

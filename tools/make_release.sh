@@ -1,0 +1,57 @@
+#!/bin/bash
+# NetPoP: builds the game and packs everything needed to play into release/NetPoP-<version>-win64.zip.
+# Run it from the MSYS2 UCRT64 terminal: tools/make_release.sh [version]
+set -e
+cd "$(dirname "$0")/.."
+BIN=/ucrt64/bin
+version=${1:-test-$(date +%Y%m%d)}
+name=NetPoP-$version-win64
+out=release/$name
+
+# The license (GPL) asks us to give the source code of exactly this program.
+if ! git diff --quiet HEAD; then
+	echo "There are changes without a commit: commit them first." >&2
+	exit 1
+fi
+make -C src -j4 >/dev/null
+
+rm -rf "$out" "$out.zip"
+mkdir -p "$out/licenses" "$out/mods" "$out/replays"
+cp NetPoP.exe NetPoP-Server.exe NetPoP-Master.exe SDLPoP.ini "$out/"
+strip "$out"/*.exe
+cp -r data levels nukemnet "$out/"
+cp mods/mods.txt "$out/mods/"
+cp replays/replays.txt "$out/replays/"
+sed "s/@VERSION@/$version ($(git rev-parse --short HEAD))/" doc/release_readme.txt | sed 's/\r$//; s/$/\r/' > "$out/README.txt"
+cp COPYING "$out/licenses/NetPoP-GPL3.txt"
+git archive --format=zip --prefix=NetPoP-source/ -o "$out/source.zip" HEAD
+
+# Every .dll of MSYS2 that the programs need, and the ones that those need.
+# SDL2.dll loads SDL3.dll by itself, so nothing mentions it.
+pending=("$out"/*.exe "$BIN/SDL3.dll")
+cp "$BIN/SDL3.dll" "$out/"
+while [ ${#pending[@]} -gt 0 ]; do
+	file=${pending[0]}
+	pending=("${pending[@]:1}")
+	for dll in $(objdump -p "$file" | sed -n 's/^\s*DLL Name: //p'); do
+		if [ -f "$BIN/$dll" ] && [ ! -f "$out/$dll" ]; then
+			cp "$BIN/$dll" "$out/"
+			pending+=("$BIN/$dll")
+		fi
+	done
+done
+
+# Their licenses.
+for package in $(for dll in "$out"/*.dll; do pacman -Qqo "$BIN/$(basename "$dll")"; done | sort -u); do
+	short=${package#mingw-w64-ucrt-x86_64-}
+	files=$(pacman -Qql "$package" | grep '/share/licenses/.*[^/]$' || true)
+	if [ -z "$files" ]; then
+		pacman -Qi "$package" > "$out/licenses/$short.txt"
+	else
+		mkdir -p "$out/licenses/$short"
+		cp $files "$out/licenses/$short/"
+	fi
+done
+
+(cd release && /c/Windows/System32/tar.exe -a -cf "$name.zip" "$name")
+echo "release/$name.zip"

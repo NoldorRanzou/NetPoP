@@ -2696,6 +2696,7 @@ void draw_overlay(void) {
 #endif
 	if (overlay != 2 && net_dm_shows_scores()) overlay = 4; // NetPoP
 	if (overlay == 0 && net_spec_shows_label()) overlay = 5; // NetPoP
+	if (overlay != 2 && net_browser_shows_name_box()) overlay = 7; // NetPoP
 	if (overlay == 0 && net_browser_is_shown()) overlay = 6; // NetPoP
 	if (overlay != 0) {
 		is_overlay_displayed = true;
@@ -2764,6 +2765,8 @@ void draw_overlay(void) {
 			net_spec_draw_label(&drawn_rect);
 		} else if (overlay == 6) { // NetPoP
 			net_browser_draw(&drawn_rect);
+		} else if (overlay == 7) { // NetPoP
+			net_browser_draw_name_box(&drawn_rect);
 		} else {
 			drawn_rect = screen_rect; // We'll blit the whole contents of overlay_surface to the merged_surface.
 		}
@@ -3446,6 +3449,7 @@ void process_events() {
 	net_game_update(); // NetPoP
 	SDL_Event event;
 	while (SDL_PollEvent(&event) == 1) { // while there are still events to be processed
+		if (net_browser_event(&event)) continue; // NetPoP
 		switch (event.type) {
 			case SDL_KEYDOWN:
 			{

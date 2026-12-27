@@ -422,6 +422,15 @@ void net_game_show_message(const char* name, const char* rest) {
 	text_time_remaining = 60;
 }
 
+static void show_rename(void) {
+	int id;
+	char old_name[NET_NAME_SIZE], name[17], text[32];
+	if (!net_take_rename(&id, old_name)) return;
+	net_game_copy_name(name, sizeof(name), net_game_get_name(id));
+	snprintf(text, sizeof(text), " IS NOW %s", name);
+	net_game_show_message(old_name, text);
+}
+
 static void show_next_place(void) {
 	static int wait_ticks = 0;
 	if (wait_ticks > 0) {
@@ -447,6 +456,7 @@ void net_game_tick(void) {
 	if (net_config.mode == NET_MODE_OFF || current_level == 0) return;
 	static byte tick = 0;
 	bool coop = net_coop_active();
+	show_rename();
 	net_spec_tick();
 	if (coop) net_coop_tick();
 	if (net_spec_active()) {

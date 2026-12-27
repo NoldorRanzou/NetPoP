@@ -25,6 +25,8 @@ static int new_mode = NET_GAME_RACE;
 static char typed[64];
 static char message[256] = "";
 static Uint32 close_time = 0;
+static bool is_renaming = false; // while playing
+static bool ignore_repeats = false;
 
 static const char* const mode_names[] = {"RACE", "CO-OP", "DEATHMATCH", "TEAM DM"}; // the last one is NET_ROOM_MODE_TEAMS
 
@@ -119,27 +121,42 @@ static void start_typing(int new_screen, const char* text) {
 	SDL_StartTextInput();
 }
 
-static void type_key(int key, char letter) {
+static void edit_text(int key, char letter, int max_length, bool allow_spaces) {
 	int length = (int)strlen(typed);
-	int max_length = screen == EDIT_NAME ? 16 : (int)sizeof(typed) - 1;
+	if (key == SDL_SCANCODE_BACKSPACE) {
+		if (length > 0) --length;
+		while (length > 0 && ((byte)typed[length] & 0xC0) == 0x80) --length; // letters of several bytes
+		typed[length] = '\0';
+	} else if (letter >= ' ' && letter <= '~' && length < max_length && !(letter == ' ' && (length == 0 || !allow_spaces))) {
+		typed[length] = letter;
+		typed[length + 1] = '\0';
+	}
+}
+
+// Returns false if it could not be saved for the next time.
+static bool accept_name(void) {
+	if (typed[0] == '\0') return true;
+	snprintf(net_config.player_name, sizeof(net_config.player_name), "%.31s", typed);
+	net_update_my_name();
+	return net_game_save_config();
+}
+
+static void leave_name_screen(const char* text) {
+	if (net_get_my_id() >= 0) screen = IN_ROOM;
+	else show_list(text);
+}
+
+static void type_key(int key, char letter) {
 	if (key == SDL_SCANCODE_ESCAPE) {
-		show_list("");
-	} else if (key == SDL_SCANCODE_BACKSPACE) {
-		if (length > 0) typed[length - 1] = '\0';
+		leave_name_screen("");
 	} else if (key == SDL_SCANCODE_RETURN) {
 		if (screen == EDIT_ADDRESS) {
 			join_typed();
 		} else {
-			if (typed[0] != '\0') {
-				snprintf(net_config.player_name, sizeof(net_config.player_name), "%.31s", typed);
-				show_list(net_game_save_config() ? "" : "Could not save the name in netpop.cfg");
-			} else {
-				show_list("");
-			}
+			leave_name_screen(accept_name() ? "" : "Could not save the name in netpop.cfg");
 		}
-	} else if (letter >= ' ' && letter <= '~' && length < max_length && !(letter == ' ' && (length == 0 || screen == EDIT_ADDRESS))) {
-		typed[length] = letter;
-		typed[length + 1] = '\0';
+	} else {
+		edit_text(key, letter, screen == EDIT_NAME ? 16 : (int)sizeof(typed) - 1, screen == EDIT_NAME);
 	}
 }
 
@@ -189,6 +206,8 @@ static void handle_key(int key, char letter) {
 		case IN_ROOM:
 			if (key == SDL_SCANCODE_T) {
 				net_dm_key(SDL_SCANCODE_F7);
+			} else if (key == SDL_SCANCODE_N) {
+				start_typing(EDIT_NAME, net_config.player_name);
 			} else if (key == SDL_SCANCODE_L) {
 				net_game_leave_room();
 				show_list("");
@@ -224,6 +243,7 @@ static void update(void) {
 
 void net_browser_title_started(void) {
 	is_title = true;
+	is_renaming = false;
 	if (net_config.show_rooms) {
 		net_config.show_rooms = false;
 		open_browser();
@@ -391,7 +411,53 @@ static void draw_room_screen(void) {
 		y += 11;
 	}
 	if (net_has_teams()) draw_line(8, 312, 178, halign_center, "T: CHANGE YOUR TEAM", get_team_color(net_get_team(net_get_my_id())));
-	draw_line(8, 312, 190, halign_center, "ENTER: BACK TO THE TITLE   L: LEAVE THE ROOM", color_14_brightyellow);
+	draw_line(8, 312, 190, halign_center, "ENTER: BACK   N: YOUR NAME   L: LEAVE THE ROOM", color_14_brightyellow);
+}
+
+bool net_browser_game_key(int key) {
+	if (key != SDL_SCANCODE_F4 || is_renaming || is_paused || is_cutscene || is_ending_sequence) return false;
+	if (net_config.dedicated || net_get_my_id() < 0) return false;
+	start_typing(CLOSED, net_config.player_name);
+	is_renaming = true;
+	return true;
+}
+
+bool net_browser_event(const SDL_Event* event) {
+	if (event->type == SDL_KEYDOWN && ignore_repeats) { // the key that has closed the box may still be held down
+		if (event->key.repeat) return true;
+		ignore_repeats = false;
+	}
+	if (!is_renaming) return false;
+	if (event->type == SDL_TEXTINPUT) {
+		for (const char* letter = event->text.text; *letter != '\0'; ++letter) edit_text(0, *letter, 16, true);
+		return true;
+	}
+	if (event->type != SDL_KEYDOWN) return false;
+	int key = event->key.keysym.scancode;
+	if (key == SDL_SCANCODE_F12) return false; // screenshot
+	if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_ESCAPE) {
+		if (key != SDL_SCANCODE_ESCAPE && !accept_name()) net_game_show_message("", "COULD NOT SAVE THE NAME");
+		is_renaming = false;
+		ignore_repeats = true;
+	} else {
+		edit_text(key, 0, 16, true);
+	}
+	return true;
+}
+
+bool net_browser_shows_name_box(void) {
+	return is_renaming;
+}
+
+void net_browser_draw_name_box(rect_type* drawn_rect) {
+	char text[80];
+	const rect_type box = {0, 40, 38, 280};
+	draw_rect_with_alpha(&box, color_0_black, 208);
+	draw_line(44, 276, 3, halign_center, "YOUR NAME", color_14_brightyellow);
+	snprintf(text, sizeof(text), "%s_", typed);
+	draw_line(44, 276, 14, halign_center, text, color_15_brightwhite);
+	draw_line(44, 276, 26, halign_center, "ENTER: ACCEPT   ESC: CANCEL", color_7_lightgray);
+	*drawn_rect = box;
 }
 
 bool net_browser_is_shown(void) {

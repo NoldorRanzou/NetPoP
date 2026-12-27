@@ -1,0 +1,151 @@
+NetPoP - Prince of Persia with online multiplayer
+Test version @VERSION@, for 64-bit Windows 10 and 11
+
+This is an early version made for testing. Everybody in a room needs the same version.
+
+
+START
+-----
+1. Extract the whole zip into a folder of your own, for example C:\Games\NetPoP.
+   Don't run the game from inside the zip, and don't use "Program Files".
+2. Open NetPoP.exe.
+   If Windows shows "Windows protected your PC": this program isn't signed.
+   Only go on if you trust whoever gave it to you: More info > Run anyway.
+3. If Windows asks whether NetPoP can use the network, allow it on private networks.
+4. On the title screen press F2: that is the list of rooms.
+
+
+PLAY ONLINE (F2)
+----------------
+N  your name                    T  your team: red, blue or auto
+C  create a room                ENTER  play in the selected room
+A  type the address of a room   W  watch the selected room
+R  refresh the list             ESC  back
+
+Rooms on your local network appear by themselves.
+
+To see rooms from the Internet, the game needs the address of the master server.
+If you have been given one, write it in the file netpop.cfg, next to NetPoP.exe.
+You can create it with Notepad. It only needs this line, with the right address:
+
+    master = 203.0.113.5:27100
+
+Without a master server, press A and type the address of whoever created the room,
+for example 203.0.113.9:27015.
+
+To create a room that people can enter from the Internet, your router must send
+UDP port 27015 to your PC ("port forwarding").
+
+When everybody is in, the host leaves the F2 screen and presses any key to start.
+More players can join later.
+
+
+MODES
+-----
+Race             Up to 8 players. The first one to finish the 12 levels wins.
+                 The players don't touch each other.
+Co-op            Up to 4 players share the level: gates, buttons, guards and potions.
+Deathmatch       Up to 8 players fight with swords. The first one to 10 kills wins.
+Team Deathmatch  The same, red against blue. Teammates can't hurt each other.
+
+Up to 4 more people can watch.
+
+
+KEYS
+----
+Arrows           run, jump, climb, crouch
+Shift            grab a ledge, pick up, drink, strike with the sword
+Shift + arrows   careful steps
+Up               with the sword: block
+Down             with the sword: put it away
+Space            time left
+Esc              menu
+Alt + Enter      full screen
+Ctrl + A         start the level again; in deathmatch, give up
+
+While playing online:
+F4               change your name
+F7               change your team, in Team Deathmatch
+F8               watch, or play again. While watching, Left and Right change the player
+Tab              score, in deathmatch
+
+
+OPTIONS
+-------
+They are written after the name of the program, in a command window or a shortcut:
+
+    NetPoP.exe -host 27015 -mode deathmatch -teams 1 -name Ana -team red
+    NetPoP.exe -connect 203.0.113.9:27015 -name Beto -team blue
+
+-host <port>              create a room
+-connect <address:port>   enter a room
+-name <name>              your name
+-team red|blue|auto       your team
+-spectate                 enter to watch
+-rooms                    open the list of rooms at the start
+-master <address:port>    master server, or "off"
+
+For whoever creates the room:
+-room <name>              name of the room
+-mode race|coop|deathmatch
+-teams 0|1                red against blue (deathmatch)
+-levelset <file>          other levels. The players get them from the host.
+                          levels\arena1.dat is the example arena, used in deathmatch
+-public 0|1               show the room in the lists (1)
+-allowspec 0|1            allow people to watch (1)
+-maxspec 0 to 4           how many (4)
+
+Rules of deathmatch, with the usual value in brackets:
+-kills 0 to 99            kills to win, 0 = no limit (10)
+-minutes 0 to 60          longest match, 0 = no limit (10)
+-potions all|original|healing|none
+-potiontime 0 to 300      seconds until a potion comes back, 0 = never (20)
+-health 1 to 10           lives (3)
+-respawn 1 to 30          seconds until you come back (3)
+-shield 0 to 10           seconds of protection when you come back (2)
+-suicide 0|1              dying alone costs a point (1)
+-unarmed 0|1              a hit kills whoever has the sword put away (0)
+
+
+SERVERS
+-------
+NetPoP-Server.exe runs a room without playing. It starts the matches by itself:
+
+    NetPoP-Server.exe -dedicated 27015 -mode deathmatch -room "My server"
+
+-minplayers 1 to 8        players needed to start
+-video 1  -audio 1        show the match, following the players (for streaming)
+
+NetPoP-Master.exe is the list of rooms. Only one person needs to run it, on a server
+with a public address. It uses UDP port 27100, which must be open in the firewall:
+
+    NetPoP-Master.exe -port 27100
+
+
+NUKEMNET
+--------
+Copy nukemnet\netpop.js into the folder user\gamedefs of NukemNet,
+and choose the folder of NetPoP.exe there.
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+Tell us what you were doing, the mode, how many players there were, and what you saw.
+F12 saves a picture in the folder "screenshots".
+To save what the network does, start the game from a command window like this:
+
+    NetPoP.exe > log.txt
+
+Look at log.txt before sending it: it contains addresses of the room.
+
+Known limits: it has not been tested much over the Internet yet.
+There is no chat and no automatic opening of the router port.
+
+
+CREDITS AND LICENSE
+-------------------
+Prince of Persia was created by Jordan Mechner and published by Broderbund.
+NetPoP is based on SDLPoP, by NagyD and others: https://github.com/NagyD/SDLPoP
+It is free software under the GNU GPL, version 3 or later, without any warranty.
+The source code is in source.zip, and the licenses in the folder "licenses".
+This is an unofficial fan project.

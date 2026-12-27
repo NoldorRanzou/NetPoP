@@ -599,7 +599,7 @@ int process_key() {
 	else if (replaying) key_press_while_replaying(&key);
 #endif
 	if (key == 0) return 0;
-	if (net_dm_key(key) || net_spec_key(key)) return 1; // NetPoP
+	if (net_browser_game_key(key) || net_dm_key(key) || net_spec_key(key)) return 1; // NetPoP
 	if (is_keyboard_mode) clear_kbd_buf();
 
 	switch(key) {
