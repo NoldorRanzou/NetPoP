@@ -6,6 +6,9 @@ RM = rm -f
 HFILES = common.h config.h data.h proto.h types.h net/net.h net/net_cli.h net/net_game.h net/net_coop.h net/net_dm.h net/net_spec.h
 OBJ = main.o data.o seg000.o seg001.o seg002.o seg003.o seg004.o seg005.o seg006.o seg007.o seg008.o seg009.o seqtbl.o replay.o options.o lighting.o screenshot.o menu.o midi.o opl3.o stb_vorbis.o net/net.o net/net_cli.o net/net_game.o net/net_coop.o net/net_dm.o net/net_spec.o
 BIN = ../NetPoP
+# The same program, but it is a console application and starts as a dedicated server.
+SERVER_BIN = ../NetPoP-Server
+SERVER_OBJ = main_server.o $(filter-out main.o,$(OBJ))
 
 OS      := $(shell uname)
 
@@ -18,16 +21,17 @@ CFLAGS += $(shell pkg-config --cflags sdl2 SDL2_image libenet)
 # On Windows, ENet needs the system networking libraries.
 ifneq ($(findstring _NT,$(OS)),)
 LIBS += -lws2_32 -lwinmm
+SERVER_LDFLAGS = -mconsole
 endif
 
 ifeq ($(OS),Darwin)
 CPPFLAGS += -D_THREAD_SAFE -DOSX
 endif
 
-all: $(BIN)
+all: $(BIN) $(SERVER_BIN)
 
 clean:
-	$(RM) $(OBJ) $(BIN)
+	$(RM) $(OBJ) main_server.o $(BIN) $(SERVER_BIN)
 
 install:
 	./install.sh
@@ -37,6 +41,12 @@ uninstall:
 
 $(BIN): $(OBJ)
 	$(CC) $(LDFLAGS) $(OBJ) -o $@ $(LIBS) -lm
+
+$(SERVER_BIN): $(SERVER_OBJ)
+	$(CC) $(LDFLAGS) $(SERVER_OBJ) -o $@ $(LIBS) $(SERVER_LDFLAGS) -lm
+
+main_server.o: main.c $(HFILES)
+	$(CC) $(CPPFLAGS) -DNETPOP_SERVER $(CFLAGS) $(LDFLAGS) -c $< -o $@
 
 %.o: %.c $(HFILES)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -c $< -o $@

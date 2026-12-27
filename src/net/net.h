@@ -10,7 +10,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 #include "net_cli.h"
 
-#define NET_MAX_PLAYERS 12 // people in a room, including the spectators
+#define NET_MAX_PLAYERS 13 // seats in a room: 8 players, 4 spectators and the dedicated server
 #define NET_MAX_PLAYING 8
 #define NET_MAX_COOP_PLAYERS 4
 #define NET_GAME_END 16 // "level" number that means the whole game was finished
@@ -120,10 +120,12 @@ bool net_player_exists(int id);
 // Spectators are in the room, but not in the level. They can be the local player too.
 bool net_is_spectator(int id);
 bool net_has_spectators(void);
-// How many people play or watch now, and how many can. These include the local player.
+// How many people play or watch now, and how many can. These include the local player, but not a dedicated server.
 int net_count_players(void);
 int net_count_spectators(void);
 int net_get_max_players(void);
+// Host: returns true if all the players have finished the whole game (race).
+bool net_have_all_finished(void);
 int net_get_max_spectators(void); // chosen by the host. 0 = watching is not allowed
 // The local player starts or stops watching. If there is no room, the host will undo it.
 void net_set_spectator(bool spectator);

@@ -15,13 +15,13 @@ the host answers WELCOME, or disconnects it with one of the REASON_* codes.
 #include <string.h>
 
 #define PROTOCOL_MAGIC 0x504F504Eu // "NPOP"
-#define PROTOCOL_VERSION 7
+#define PROTOCOL_VERSION 8
 
 enum { CHANNEL_UNRELIABLE = 0, CHANNEL_RELIABLE = 1, CHANNEL_COUNT = 2 };
 
 enum {
 	PKT_HELLO = 1,     // client -> host: magic, version, levels crc, spectator, name
-	PKT_WELCOME,       // host -> client: your number, mode, max. spectators, room, player list
+	PKT_WELCOME,       // host -> client: your number, mode, max. spectators, kind of server, room, player list
 	PKT_PLAYER_JOINED, // host -> clients: number, spectator, name
 	PKT_PLAYER_LEFT,   // host -> clients: number
 	PKT_STATE,         // client -> host: position. Unreliable channel
@@ -90,6 +90,8 @@ static int place_count = 0;
 
 static net_game_mode_type game_mode = NET_GAME_RACE;
 static int max_spectators = 0;
+// Player 0 of a dedicated server neither plays nor takes up a place. With video, it is a spectator that never leaves.
+static enum { SERVER_PLAYS, SERVER_HEADLESS, SERVER_WATCHES } server_kind = SERVER_PLAYS;
 static net_event_type events[512];
 static int event_count = 0;
 static uint16_t events_sent = 0; // only used by the client
@@ -126,6 +128,7 @@ int net_count_players(void) {
 int net_count_spectators(void) {
 	int count = 0;
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) count += players[i].active && players[i].spectator;
+	if (server_kind != SERVER_PLAYS && players[0].active) --count;
 	return count;
 }
 
@@ -134,7 +137,10 @@ static void show_room_status(void) {
 	char watching[24] = "";
 	if (spectators > 0) snprintf(watching, sizeof(watching), " + %d watching", spectators);
 	const char* hint = "";
-	if (!race.active) hint = (my_id == 0) ? " - Press any key to start" : " - Waiting for the host";
+	if (!race.active) {
+		if (server_kind != SERVER_PLAYS) hint = " - Waiting for players";
+		else hint = (my_id == 0) ? " - Press any key to start" : " - Waiting for the host";
+	}
 	set_status("%s (%d/%d%s)%s", room_name, net_count_players(), net_get_max_players(), watching, hint);
 }
 
@@ -517,6 +523,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	put_u8(&out, (uint8_t)id);
 	put_u8(&out, (uint8_t)game_mode);
 	put_u8(&out, (uint8_t)max_spectators);
+	put_u8(&out, (uint8_t)server_kind);
 	put_text(&out, room_name);
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
 		if (!players[i].active) continue;
@@ -605,6 +612,7 @@ static void client_receive(buffer_type* in) {
 		int id = get_u8(in);
 		int mode = get_u8(in);
 		int new_max = get_u8(in);
+		int new_kind = get_u8(in);
 		get_text(in, new_room, sizeof(new_room));
 		while (!in->error && in->pos < in->size) {
 			int i = get_u8(in);
@@ -613,12 +621,13 @@ static void client_receive(buffer_type* in) {
 			get_text(in, new_players[i].name, sizeof(new_players[i].name));
 			new_players[i].active = true;
 		}
-		if (in->error || id >= NET_MAX_PLAYERS || !new_players[id].active || mode > NET_GAME_DEATHMATCH) return;
+		if (in->error || id >= NET_MAX_PLAYERS || !new_players[id].active || mode > NET_GAME_DEATHMATCH || new_kind > SERVER_WATCHES) return;
 		memcpy(players, new_players, sizeof(players));
 		memcpy(room_name, new_room, sizeof(room_name));
 		my_id = id;
 		game_mode = (net_game_mode_type)mode;
 		max_spectators = new_max;
+		server_kind = new_kind;
 		enet_peer_timeout(server_peer, 0, 0, 0); // back to ENet's normal timeouts
 		printf("[net] Connected as player %d\n", my_id);
 		show_room_status();
@@ -704,6 +713,7 @@ static void client_disconnected(uint32_t reason) {
 	memset(&race, 0, sizeof(race));
 	memset(&host_levels, 0, sizeof(host_levels));
 	game_mode = NET_GAME_RACE;
+	server_kind = SERVER_PLAYS;
 	switch (reason) {
 		case REASON_FULL:     set_status("Could not join: the room is full"); break;
 		case REASON_NO_SPECTATORS: set_status("Could not join: there is no room for spectators"); break;
@@ -744,7 +754,8 @@ bool net_start(const net_levels_type* levels, char* error, int error_size) {
 		game_mode = net_config.game_mode;
 		max_spectators = net_config.allow_spectators ? net_config.max_spectators : 0;
 		players[0].active = true;
-		players[0].spectator = net_config.spectate;
+		if (net_config.dedicated) server_kind = net_config.video ? SERVER_WATCHES : SERVER_HEADLESS;
+		players[0].spectator = net_config.spectate || net_config.dedicated;
 		memcpy(players[0].name, net_config.player_name, sizeof(players[0].name));
 		memcpy(room_name, net_config.room_name, sizeof(room_name));
 		printf("[net] Room open on port %d\n", net_config.port);
@@ -868,7 +879,7 @@ bool net_is_spectator(int id) {
 
 bool net_has_spectators(void) {
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
-		if (net_is_spectator(id)) return true;
+		if (net_is_spectator(id) && !(id == 0 && server_kind == SERVER_HEADLESS)) return true;
 	}
 	return false;
 }
@@ -996,6 +1007,13 @@ bool net_get_race(net_race_type* info) {
 		info->ticks = left % TICKS_PER_MINUTE;
 	}
 	return true;
+}
+
+bool net_have_all_finished(void) {
+	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
+		if (players[id].active && !players[id].spectator && !(players[id].finished_levels & (1u << NET_GAME_END))) return false;
+	}
+	return net_count_players() > 0;
 }
 
 bool net_take_race_start(void) {

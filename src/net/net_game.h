@@ -64,4 +64,13 @@ void net_game_show_message(const char* name, const char* text);
 // and any levels it lacks are taken from the original ones.
 dat_type* net_game_open_levelset(void);
 
+// ---- Dedicated server ----
+
+// The keyboard of the server can only move the camera.
+int net_game_filter_key(int key);
+
+// Dedicated server: goes back to the title and starts another match after this many seconds. Doesn't return.
+// In any other case it does nothing.
+void net_game_end_match(int next_delay);
+
 #endif

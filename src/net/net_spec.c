@@ -3,6 +3,7 @@ NetPoP: spectators. They watch the game through the "camera" of any of the playe
 This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 */
 #include "../common.h"
+#include "net_cli.h"
 #include "net_coop.h"
 #include "net_dm.h"
 #include "net_game.h"
@@ -11,12 +12,16 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #define LOST_FRAMES 36   // after this long without news from a player, watch somebody else
 #define RETURN_FRAMES 36 // deathmatch: leaving for a moment must not be better than dying
 #define KEY_DELAY_MS 200
+// Dedicated server: the camera goes from one player to another by itself.
+#define CAMERA_FRAMES (12 * 12)
+#define MANUAL_CAMERA_FRAMES (60 * 12) // after the arrows have been used
 
 static bool watching = false;
 static bool toggle_wanted = false;
 static int camera_step = 0; // -1 or 1: the user wants to see another player
 static int target = -1;     // the player we are watching
 static int lost_frames;
+static int camera_frames;
 static int watching_frames;
 static bool was_dead;
 static bool jumping = false;
@@ -50,9 +55,40 @@ static int find_player(int from, int step, bool must_be_seen) {
 	return -1;
 }
 
+// How much there is to see with this player.
+static int get_interest(int id) {
+	net_state_type state, other;
+	if (!is_player(id) || !net_get_player(id, &state)) return 0;
+	int interest = state.alive ? 2 : 1;
+	if (state.has_guard && state.sword == sword_2_drawn) interest = 4;
+	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
+		if (i == id || !is_player(i) || !net_get_player(i, &other) || other.level != state.level || other.room != state.room) continue;
+		interest = MAX(interest, state.sword == sword_2_drawn && other.sword == sword_2_drawn ? 5 : 3);
+	}
+	return interest;
+}
+
+static void move_camera(void) {
+	if (--camera_frames > 0) return;
+	camera_frames = CAMERA_FRAMES;
+	int best = -1;
+	int best_interest = 0;
+	for (int i = 1; i <= NET_MAX_PLAYERS; ++i) { // the current one is the last, so that all get their turn
+		int id = (MAX(target, 0) + i) % NET_MAX_PLAYERS;
+		int interest = get_interest(id);
+		if (interest > best_interest) {
+			best = id;
+			best_interest = interest;
+		}
+	}
+	if (best >= 0) target = best;
+}
+
 static void choose_target(void) {
 	net_state_type state;
+	if (net_config.dedicated) move_camera();
 	if (camera_step != 0) {
+		camera_frames = MANUAL_CAMERA_FRAMES;
 		target = find_player(MAX(target, 0), camera_step, false);
 		lost_frames = 0;
 	}
@@ -136,6 +172,7 @@ static void show_hp(int hp, int max_hp) {
 
 static void follow_target(void) {
 	net_state_type state;
+	if (net_config.dedicated && !net_config.video && !net_config.audio) return; // nobody is looking
 	choose_target();
 	if (target < 0) {
 		net_coop_forget_guard();
@@ -161,6 +198,7 @@ static void begin_watching(void) {
 	watching_frames = 0;
 	target = -1;
 	camera_step = 0;
+	camera_frames = 0;
 	shown_hp = shown_max_hp = -1;
 	hide_kid();
 }
@@ -299,9 +337,9 @@ void net_spec_draw_label(rect_type* drawn_rect) {
 	char text[64];
 	if (target >= 0) {
 		net_game_copy_name(name, sizeof(name), net_game_get_name(target));
-		snprintf(text, sizeof(text), "< WATCHING %s >   F8: PLAY", name);
+		snprintf(text, sizeof(text), net_config.dedicated ? "WATCHING %s" : "< WATCHING %s >   F8: PLAY", name);
 	} else {
-		snprintf(text, sizeof(text), "NOBODY IS PLAYING   F8: PLAY");
+		snprintf(text, sizeof(text), "%s", net_config.dedicated ? "NOBODY IS PLAYING" : "NOBODY IS PLAYING   F8: PLAY");
 	}
 	int width = get_line_width(text, (int)strlen(text));
 	rect_type box = {0, 0, 11, (short)MIN(width + 18, 320)};

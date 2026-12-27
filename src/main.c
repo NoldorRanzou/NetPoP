@@ -20,6 +20,7 @@ The authors of this program may be contacted at https://forum.princed.org
 
 #include "common.h"
 #include "net/net_game.h"
+#include "net/net_cli.h"
 
 
 #ifdef __amigaos4__
@@ -36,6 +37,9 @@ int main(int argc, char *argv[])
 	#ifdef __PSP__
 	scePowerSetClockFrequency(333,333,166);
 	#endif
+#ifdef NETPOP_SERVER // NetPoP: this file is compiled twice, see the Makefile
+	net_config.server_program = net_config.dedicated = true;
+#endif
 	net_game_parse_options(&argc, argv); // NetPoP
 	g_argc = argc;
 	g_argv = argv;

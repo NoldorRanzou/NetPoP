@@ -54,6 +54,12 @@ typedef struct net_config_type {
 	char room_name[NET_ROOM_SIZE];
 	char levelset_path[NET_PATH_SIZE]; // empty = original levels
 	bool spectate; // -spectate: start watching instead of playing
+	// Dedicated server: a host that doesn't play. Matches start and end by themselves.
+	bool dedicated;      // -dedicated
+	bool server_program; // this is NetPoP-Server.exe: everything goes to the console
+	int video;           // -video 1: opens the window and follows the players, for streaming
+	int audio;           // -audio 1
+	int min_players;     // -minplayers: a match starts when there are this many
 	// Only the host's choices count:
 	net_game_mode_type game_mode; // -mode
 	int allow_spectators; // -allowspec: 0 = nobody can watch

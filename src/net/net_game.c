@@ -10,6 +10,11 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_game.h"
 #include "net_spec.h"
 
+#include <signal.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
 #define FIRST_LEVEL_RESOURCE 2000
 #define LEVEL_RESOURCE_COUNT NET_LEVEL_COUNT
 #define DEFAULT_ARENA "levels/arena1.dat"
@@ -17,13 +22,57 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 static void fail(const char* message) {
 	fprintf(stderr, "NetPoP: %s\n", message);
 	fflush(stderr);
-	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "NetPoP", message, window_);
+	if (!net_config.server_program) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "NetPoP", message, window_);
 	quit(1);
+}
+
+// ---- Dedicated server ----
+
+static volatile sig_atomic_t stop_wanted = 0;
+
+static void on_stop_signal(int number) {
+	(void)number; // not used in all systems
+	stop_wanted = 1; // net_game_update() closes the room in an orderly way
+#ifdef _WIN32
+	if (number == SIGBREAK) Sleep(3000); // Windows ends the program as soon as this function returns
+#endif
+}
+
+static void prepare_server(void) {
+	// The game runs as usual, but SDL draws and plays nothing.
+	if (!net_config.video) SDL_setenv("SDL_VIDEODRIVER", "dummy", 1);
+	if (!net_config.audio) SDL_setenv("SDL_AUDIODRIVER", "dummy", 1);
+#ifdef _WIN32
+	// NetPoP.exe has no console. Without a window, there would be no way to see or close the server.
+	bool has_output = GetFileType(GetStdHandle(STD_OUTPUT_HANDLE)) != FILE_TYPE_UNKNOWN;
+	if (!net_config.server_program && !net_config.video && !has_output && AllocConsole()) {
+		SetConsoleTitleA("NetPoP dedicated server");
+		freopen("CONOUT$", "w", stdout);
+		freopen("CONOUT$", "w", stderr);
+	}
+	signal(SIGBREAK, on_stop_signal); // the console was closed
+#endif
+	signal(SIGINT, on_stop_signal);
+	signal(SIGTERM, on_stop_signal);
+	setvbuf(stdout, NULL, _IONBF, 0);
+}
+
+int net_game_filter_key(int key) {
+	if (!net_config.dedicated) return key;
+	switch (key) { // nothing that stops the game
+		case SDL_SCANCODE_LEFT:
+		case SDL_SCANCODE_RIGHT:
+		case SDL_SCANCODE_S | WITH_CTRL:
+			return key;
+		default:
+			return 0;
+	}
 }
 
 void net_game_parse_options(int* argc, char** argv) {
 	char error[256];
 	if (!net_cli_parse(argc, argv, error, sizeof(error))) fail(error);
+	if (net_config.dedicated) prepare_server();
 }
 
 dat_type* net_game_open_levelset(void) {
@@ -113,16 +162,17 @@ void net_game_start(void) {
 		snprintf(net_config.levelset_path, sizeof(net_config.levelset_path), "%s", locate_file(DEFAULT_ARENA));
 	}
 	dat_type* original = open_dat("LEVELS.DAT", 0);
-	dat_type* custom = net_game_open_levelset();
-	if (custom != NULL && !has_any_level(custom)) {
+	dat_type* levelset = net_game_open_levelset();
+	if (levelset != NULL && !has_any_level(levelset)) {
 		snprintf(error, sizeof(error), "\"%s\" does not exist or is not a level file.", net_config.levelset_path);
 		fail(error);
 	}
 	read_levels();
-	if (custom != NULL) close_dat(custom);
+	if (levelset != NULL) close_dat(levelset);
 	close_dat(original);
 
 	if (net_config.mode == NET_MODE_OFF) return;
+	if (net_config.dedicated) custom->skip_title = 0; // the server waits in the title
 	printf("[net] Levels fingerprint: %08X\n", my_levels.crc);
 	if (!net_start(&my_levels, error, sizeof(error))) fail(error);
 	atexit(net_shutdown);
@@ -134,6 +184,10 @@ static Uint32 last_state_time;
 static bool is_stopped = false; // this game or another one is paused
 
 void net_game_update(void) {
+	if (stop_wanted) {
+		printf("[net] Closing the server\n");
+		quit(0);
+	}
 	// While the game is stopped, show the others that we are still here.
 	if (is_stopped && net_coop_active() && !net_spec_active() && SDL_GetTicks() - last_state_time > 400) {
 		last_state_time = SDL_GetTicks();
@@ -172,7 +226,52 @@ static void start_race_here(void) {
 	start_game(); // doesn't return
 }
 
+#define START_DELAY 10    // seconds from the moment when there are enough players
+#define FINISH_DELAY 30   // race: seconds to see the result
+#define EMPTY_DELAY 10    // seconds without anybody before the match ends
+static int start_delay = START_DELAY;
+
+static bool has_passed(Uint32* since, int seconds) {
+	if (*since == 0) *since = MAX(SDL_GetTicks(), 1);
+	return SDL_GetTicks() - *since >= (Uint32)seconds * 1000;
+}
+
+void net_game_end_match(int next_delay) {
+	if (!net_config.dedicated) return;
+	printf("[net] The match has ended\n");
+	start_delay = next_delay;
+	net_end_race();
+	start_level = -1;
+	prepare_start();
+	start_game(); // doesn't return
+}
+
+// A dedicated server starts and ends the matches by itself.
+static void manage_matches(void) {
+	static Uint32 ready_since = 0, empty_since = 0, finished_since = 0;
+	if (net_get_race(NULL)) {
+		ready_since = 0;
+		if (net_count_players() + net_count_spectators() > 0) empty_since = 0;
+		else if (has_passed(&empty_since, EMPTY_DELAY)) net_game_end_match(START_DELAY);
+		if (net_shares_level() || !net_have_all_finished()) finished_since = 0;
+		else if (has_passed(&finished_since, FINISH_DELAY)) net_game_end_match(START_DELAY);
+		return;
+	}
+	empty_since = finished_since = 0;
+	if (net_count_players() < MIN(net_config.min_players, net_get_max_players())) {
+		ready_since = 0;
+		return;
+	}
+	if (ready_since == 0) printf("[net] The match starts in %d seconds\n", start_delay);
+	if (!has_passed(&ready_since, start_delay)) return;
+	start_delay = START_DELAY;
+	start_level = custom->first_level;
+	prepare_start();
+	start_game(); // doesn't return
+}
+
 void net_game_check_race(void) {
+	if (net_config.dedicated) manage_matches();
 	if (net_dm_active() && net_dm_take_restart()) {
 		start_level = current_level;
 		prepare_start();
@@ -182,6 +281,7 @@ void net_game_check_race(void) {
 }
 
 bool net_game_may_start(void) {
+	if (net_config.dedicated) return false;
 	if (net_config.mode != NET_MODE_CLIENT || net_get_my_id() < 0) return true; // outside a room you can play alone
 	if (net_get_race(NULL)) start_race_here(); // go back to a race that is still in progress
 	return false;
@@ -327,6 +427,7 @@ void net_game_tick(void) {
 // ---- Pausing and saving ----
 
 void net_game_expired(void) {
+	net_game_end_match(20); // time for the others to see their ending
 	if (net_coop_active()) net_end_race();
 }
 
@@ -389,6 +490,7 @@ static const SDL_Color tunic_colors[NET_MAX_PLAYERS][2] = {
 	{{176, 224, 120, 255}, {116, 164,  64, 255}}, // lime
 	{{176, 120,  72, 255}, {120,  76,  40, 255}}, // brown
 	{{160, 164, 176, 255}, {104, 108, 120, 255}}, // gray
+	{{156,  40,  72, 255}, {104,  24,  48, 255}}, // maroon
 };
 
 static void set_tunic(SDL_Palette* palette, int player) {

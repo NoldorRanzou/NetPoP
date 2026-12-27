@@ -543,7 +543,7 @@ int process_key() {
 	char sprintf_temp[80];
 	const char* answer_text = NULL;
 	word need_show_text = 0;
-	int key = key_test_quit();
+	int key = net_game_filter_key(key_test_quit()); // NetPoP
 
 #ifdef USE_MENU
 	if (is_paused && is_menu_shown) {

@@ -701,6 +701,7 @@ static void apply_event(const net_event_type* event) {
 			play_sound(sound_43_victory_Jaffar);
 			break;
 		case EV_GAME_END:
+			net_game_end_match(60); // a dedicated server doesn't watch the ending
 			net_end_race();
 			end_sequence(); // doesn't return
 			break;

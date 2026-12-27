@@ -13,6 +13,7 @@ net_config_type net_config = {
 	.port = NET_DEFAULT_PORT,
 	.player_name = "Player",
 	.room_name = "NetPoP room",
+	.min_players = 1,
 	.allow_spectators = 1,
 	.max_spectators = 4,
 	.match = {
@@ -44,8 +45,11 @@ static const struct {
 	// The rest are not rules of the match:
 	{"-allowspec",  &net_config.allow_spectators,  0,   1},
 	{"-maxspec",    &net_config.max_spectators,    0,   4},
+	{"-video",      &net_config.video,             0,   1},
+	{"-audio",      &net_config.audio,             0,   1},
+	{"-minplayers", &net_config.min_players,       1,   8},
 };
-#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 2)
+#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 5)
 #define MATCH_NUMBER_COUNT ((int)(sizeof(match_numbers) / sizeof(match_numbers[0])))
 
 // In the order of net_potions_type.
@@ -119,8 +123,9 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 		const char* option = argv[i];
 		const char* value = (i + 1 < *argc) ? argv[i + 1] : NULL;
 
-		if (strcmp(option, "-host") == 0) {
+		if (strcmp(option, "-host") == 0 || strcmp(option, "-dedicated") == 0) {
 			want_host = true;
+			if (strcmp(option, "-dedicated") == 0) net_config.dedicated = true;
 			// The port is optional: "-host" or "-host 27015".
 			if (value != NULL && value[0] >= '0' && value[0] <= '9') {
 				if (!parse_port(value, &net_config.port)) {
@@ -203,8 +208,18 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 	argv[kept] = NULL;
 	*argc = kept;
 
+	// NukemNet may still send the choices of the server after "Dedicated Server" was unticked.
+	if (!net_config.dedicated && (net_config.video || net_config.audio || net_config.min_players != 1)) {
+		printf("[net] -video, -audio and -minplayers only work with -dedicated: ignored\n");
+		net_config.video = net_config.audio = 0;
+		net_config.min_players = 1;
+	}
+	if (net_config.dedicated) {
+		want_host = true;
+		net_config.spectate = false; // it always watches
+	}
 	if (want_host && want_connect) {
-		snprintf(error, error_size, "Use either -host or -connect, not both.");
+		snprintf(error, error_size, "Use either -host (or -dedicated) or -connect, not both.");
 		return false;
 	}
 	if (net_config.spectate && !want_host && !want_connect) {

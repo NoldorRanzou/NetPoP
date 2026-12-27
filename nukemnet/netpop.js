@@ -12,6 +12,7 @@ module.exports = function () {
     // Those left empty use NetPoP's default value.
     const number = (order, option, label, min, max, delta, description) => ({order, modeSupport: multi, type: 'numrange',
         for: 'host-only-shared', label, optional: true, min, max, delta, description, value: c => [option, String(c.value)]});
+    const onlyDedicated = {dependsOn: {params: 'dedicated', show: c => !!c?.ParamEl?.dedicated}};
     const matchParameters = {
         kills: number(20, '-kills', 'Kills', 0, 99, 1, 'Kills to win a match (0 = no limit). Default: 10'),
         minutes: number(21, '-minutes', 'Minutes', 0, 60, 1, 'Longest duration of a match (0 = no limit). Default: 10'),
@@ -63,6 +64,16 @@ module.exports = function () {
 
                 connect: {order: -100, modeSupport: multi, type: 'static', for: 'client-only-private',
                     value: c => ['-connect', `${c.GameRoom.DestIp}:${c.GameRoom.DestPort}`]},
+
+                // The host only runs the server: the others play, and it doesn't take up a place
+                dedicated: {order: -90, modeSupport: multi, type: 'boolean', for: 'host-only-shared', label: 'Dedicated Server',
+                    description: 'The host does not play. Matches start by themselves, 10 seconds after there are enough players',
+                    value: ['-dedicated']},
+                minplayers: {...number(-89, '-minplayers', 'Min Players', 1, 8, 1, 'Dedicated server: players needed to start a match. Default: 1'), ...onlyDedicated},
+                video: {order: -88, modeSupport: multi, type: 'boolean', for: 'host-only-shared', label: 'Server Video',
+                    description: 'Dedicated server: opens a window that follows the players, for streaming', value: ['-video', '1'], ...onlyDedicated},
+                audio: {order: -87, modeSupport: multi, type: 'boolean', for: 'host-only-shared', label: 'Server Audio',
+                    description: 'Dedicated server: with sound, for streaming', value: ['-audio', '1'], ...onlyDedicated},
 
                 // The host's choice. Those left empty use NetPoP's default value.
                 allowspec: {order: 30, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Allow Spectators', optional: true,
