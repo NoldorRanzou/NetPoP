@@ -1,9 +1,9 @@
 /*
-NetPoP: conexion entre jugadores con ENet.
-Este archivo forma parte de NetPoP, basado en SDLPoP (GPL v3 o posterior).
+NetPoP: connection between players, using ENet.
+This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
-El anfitrion siempre es el jugador 0. Al conectar, el cliente envia HELLO y
-el anfitrion responde WELCOME, o lo desconecta con uno de los motivos REASON_*.
+The host is always player 0. After connecting, the client sends HELLO and
+the host answers WELCOME, or disconnects it with one of the REASON_* codes.
 */
 #include <enet/enet.h>
 
@@ -20,19 +20,19 @@ el anfitrion responde WELCOME, o lo desconecta con uno de los motivos REASON_*.
 enum { CHANNEL_UNRELIABLE = 0, CHANNEL_RELIABLE = 1, CHANNEL_COUNT = 2 };
 
 enum {
-	PKT_HELLO = 1,     // cliente -> anfitrion: magic, version, crc de niveles, nombre
-	PKT_WELCOME,       // anfitrion -> cliente: tu numero, sala, lista de jugadores
-	PKT_PLAYER_JOINED, // anfitrion -> clientes: numero, nombre
-	PKT_PLAYER_LEFT,   // anfitrion -> clientes: numero
-	PKT_STATE,         // cliente -> anfitrion: posicion. Canal no confiable
-	PKT_PLAYER_STATE,  // anfitrion -> clientes: numero, posicion. Canal no confiable
-	PKT_RACE_START,    // anfitrion -> clientes: numero de carrera, nivel, tiempo restante
-	PKT_LEVEL_DONE,    // cliente -> anfitrion: numero de carrera, nivel
-	PKT_PLACE,         // anfitrion -> clientes: jugador, nivel, puesto
+	PKT_HELLO = 1,     // client -> host: magic, version, levels crc, name
+	PKT_WELCOME,       // host -> client: your number, room, player list
+	PKT_PLAYER_JOINED, // host -> clients: number, name
+	PKT_PLAYER_LEFT,   // host -> clients: number
+	PKT_STATE,         // client -> host: position. Unreliable channel
+	PKT_PLAYER_STATE,  // host -> clients: number, position. Unreliable channel
+	PKT_RACE_START,    // host -> clients: race number, level, remaining time
+	PKT_LEVEL_DONE,    // client -> host: race number, level
+	PKT_PLACE,         // host -> clients: player, level, place
 };
 
 enum {
-	REASON_NONE = 0, // salida normal o perdida de conexion
+	REASON_NONE = 0, // normal exit or connection lost
 	REASON_FULL,
 	REASON_VERSION,
 	REASON_LEVELS,
@@ -40,22 +40,22 @@ enum {
 };
 
 #define HELLO_TIMEOUT_MS 5000
-#define STATE_TIMEOUT_MS 2000 // tras este tiempo sin noticias (pausa, escena...) no se dibuja al jugador
-// Los launchers como NukemNet abren todos los juegos casi a la vez: hay que dar tiempo al anfitrion.
+#define STATE_TIMEOUT_MS 2000 // after this long without news (pause, cutscene...) the player is not drawn
+// Launchers such as NukemNet start all games almost at once: give the host some time.
 #define CONNECT_TIMEOUT_MS 30000
 
 typedef struct player_type {
 	bool active;
 	char name[NET_NAME_SIZE];
-	ENetPeer* peer; // solo lo usa el anfitrion; NULL para si mismo
+	ENetPeer* peer; // only used by the host; NULL for itself
 	net_state_type state;
 	bool has_state;
 	enet_uint32 state_time;
-	uint32_t finished_levels; // un bit por nivel; solo lo usa el anfitrion
+	uint32_t finished_levels; // one bit per level; only used by the host
 } player_type;
 
 static ENetHost* host = NULL;
-static ENetPeer* server_peer = NULL; // solo lo usa el cliente
+static ENetPeer* server_peer = NULL; // only used by the client
 static player_type players[NET_MAX_PLAYERS];
 static int my_id = -1;
 static uint32_t my_levels_crc = 0;
@@ -65,17 +65,17 @@ static bool status_changed = false;
 
 static struct {
 	bool active;
-	bool just_started; // el cliente aun no ha reaccionado a la salida
-	uint8_t number;    // distingue una carrera de la anterior
+	bool just_started; // the client hasn't reacted to the start yet
+	uint8_t number;    // tells a race from the previous one
 	net_race_type info;
 	enet_uint32 start_time;
-	int finished_count[NET_GAME_END + 1]; // solo lo usa el anfitrion
+	int finished_count[NET_GAME_END + 1]; // only used by the host
 } race;
 
 static net_place_type places[16];
 static int place_count = 0;
 
-// ---- Mensajes de estado ----
+// ---- Status messages ----
 
 static void set_status(const char* format, ...) {
 	va_list args;
@@ -83,7 +83,7 @@ static void set_status(const char* format, ...) {
 	vsnprintf(status, sizeof(status), format, args);
 	va_end(args);
 	status_changed = true;
-	printf("[red] %s\n", status);
+	printf("[net] %s\n", status);
 	fflush(stdout);
 }
 
@@ -91,17 +91,17 @@ static void show_room_status(void) {
 	int count = 0;
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) count += players[i].active;
 	const char* hint = "";
-	if (!race.active) hint = (my_id == 0) ? " - Pulsa una tecla para empezar" : " - Esperando al anfitrion";
+	if (!race.active) hint = (my_id == 0) ? " - Press any key to start" : " - Waiting for the host";
 	set_status("%s (%d/%d)%s", room_name, count, NET_MAX_PLAYERS, hint);
 }
 
-// ---- Escribir y leer paquetes. Los numeros van siempre con el byte menor primero. ----
+// ---- Writing and reading packets. Numbers are always little-endian. ----
 
 typedef struct buffer_type {
 	uint8_t data[512];
 	size_t size;
 	size_t pos;
-	bool error; // se intento leer o escribir fuera de los limites
+	bool error; // tried to read or write out of bounds
 } buffer_type;
 
 static void put_u8(buffer_type* b, uint8_t value) {
@@ -135,7 +135,7 @@ static void get_text(buffer_type* b, char* dst, size_t dst_size) {
 	if (length == 0 || length >= dst_size) { b->error = true; length = 0; }
 	for (size_t i = 0; i < length; ++i) {
 		uint8_t c = get_u8(b);
-		dst[i] = (c < 32 || c == 127) ? '?' : (char)c; // sin caracteres de control
+		dst[i] = (c < 32 || c == 127) ? '?' : (char)c; // no control characters
 	}
 	dst[length] = '\0';
 }
@@ -174,7 +174,7 @@ static void put_state(buffer_type* b, const net_state_type* s) {
 	put_u8(b, (uint8_t)s->curr_row);
 }
 
-// Lee la posicion de un jugador. La descarta si tiene valores imposibles, que podrian estropear el dibujo.
+// Reads a player's position. Discards it if it has impossible values, which could break the drawing code.
 static void receive_state(buffer_type* b, int id) {
 	net_state_type s;
 	s.level = get_u8(b);
@@ -195,7 +195,7 @@ static void receive_state(buffer_type* b, int id) {
 	players[id].state_time = enet_time_get();
 }
 
-// ---- Carrera ----
+// ---- Race ----
 
 #define TICKS_PER_MINUTE 720
 #define TICKS_PER_SECOND 12
@@ -212,7 +212,7 @@ static void begin_race(uint8_t number, const net_race_type* info) {
 		players[i].finished_levels = 0;
 		players[i].has_state = false;
 	}
-	printf("[red] Empieza la carrera %d en el nivel %d\n", number, info->level);
+	printf("[net] Race %d starts on level %d\n", number, info->level);
 }
 
 static void put_race(buffer_type* b) {
@@ -226,7 +226,7 @@ static void put_race(buffer_type* b) {
 }
 
 static void add_place(int id, uint8_t level, int place) {
-	printf("[red] %s termina el nivel %d en el puesto %d\n", players[id].name, level, place);
+	printf("[net] %s finished level %d in place %d\n", players[id].name, level, place);
 	fflush(stdout);
 	if (place_count == (int)(sizeof(places) / sizeof(places[0]))) return;
 	net_place_type* p = &places[place_count++];
@@ -235,7 +235,7 @@ static void add_place(int id, uint8_t level, int place) {
 	p->place = place;
 }
 
-// El anfitrion decide los puestos, por orden de llegada de los avisos.
+// The host decides the places, in the order in which the reports arrive.
 static void host_level_finished(int id, uint8_t race_number, uint8_t level) {
 	if (!race.active || race_number != race.number || level > NET_GAME_END) return;
 	if (players[id].finished_levels & (1u << level)) return;
@@ -250,7 +250,7 @@ static void host_level_finished(int id, uint8_t race_number, uint8_t level) {
 	send_to_others(&out, 0);
 }
 
-// ---- Anfitrion ----
+// ---- Host ----
 
 static int find_player(const ENetPeer* peer) {
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
@@ -284,7 +284,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	uint32_t magic = get_u32(in);
 	uint8_t version = get_u8(in);
 	if (in->error || magic != PROTOCOL_MAGIC) { enet_peer_disconnect(peer, REASON_BAD_DATA); return; }
-	// La version se comprueba antes que lo demas, porque el resto puede cambiar entre versiones.
+	// Check the version first, because the rest can change between versions.
 	if (version != PROTOCOL_VERSION) { enet_peer_disconnect(peer, REASON_VERSION); return; }
 	uint32_t crc = get_u32(in);
 	get_text(in, name, sizeof(name));
@@ -316,20 +316,20 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	put_text(&out, name);
 	send_to_others(&out, id);
 
-	if (race.active) { // quien llega tarde sale enseguida, con el tiempo que queda
+	if (race.active) { // latecomers start right away, with the time that is left
 		out = (buffer_type){0};
 		put_race(&out);
 		send_to(peer, &out);
 	}
 
-	printf("[red] Entra %s (jugador %d)\n", name, id);
+	printf("[net] %s joined (player %d)\n", name, id);
 	show_room_status();
 }
 
 static void host_player_gone(ENetPeer* peer) {
 	int id = find_player(peer);
 	if (id < 0) return;
-	printf("[red] Sale %s (jugador %d)\n", players[id].name, id);
+	printf("[net] %s left (player %d)\n", players[id].name, id);
 	memset(&players[id], 0, sizeof(players[id]));
 	buffer_type out = {0};
 	put_u8(&out, PKT_PLAYER_LEFT);
@@ -338,7 +338,7 @@ static void host_player_gone(ENetPeer* peer) {
 	show_room_status();
 }
 
-// Echa a quien se conecta pero no se presenta, para que no ocupe sitio.
+// Drops peers that connect but never introduce themselves, so they don't take up a slot.
 static void host_drop_silent_peers(void) {
 	for (size_t i = 0; i < host->peerCount; ++i) {
 		ENetPeer* peer = &host->peers[i];
@@ -349,7 +349,7 @@ static void host_drop_silent_peers(void) {
 	}
 }
 
-// ---- Cliente ----
+// ---- Client ----
 
 static void client_send_hello(void) {
 	buffer_type out = {0};
@@ -378,8 +378,8 @@ static void client_receive(buffer_type* in) {
 		memcpy(players, new_players, sizeof(players));
 		memcpy(room_name, new_room, sizeof(room_name));
 		my_id = id;
-		enet_peer_timeout(server_peer, 0, 0, 0); // vuelve a los tiempos normales de ENet
-		printf("[red] Conectado como jugador %d\n", my_id);
+		enet_peer_timeout(server_peer, 0, 0, 0); // back to ENet's normal timeouts
+		printf("[net] Connected as player %d\n", my_id);
 		show_room_status();
 	} else if (type == PKT_PLAYER_JOINED && my_id >= 0) {
 		char name[NET_NAME_SIZE];
@@ -389,12 +389,12 @@ static void client_receive(buffer_type* in) {
 		memset(&players[id], 0, sizeof(players[id]));
 		players[id].active = true;
 		memcpy(players[id].name, name, sizeof(name));
-		printf("[red] Entra %s (jugador %d)\n", name, id);
+		printf("[net] %s joined (player %d)\n", name, id);
 		show_room_status();
 	} else if (type == PKT_PLAYER_LEFT && my_id >= 0) {
 		int id = get_u8(in);
 		if (in->error || id >= NET_MAX_PLAYERS || !players[id].active) return;
-		printf("[red] Sale %s (jugador %d)\n", players[id].name, id);
+		printf("[net] %s left (player %d)\n", players[id].name, id);
 		memset(&players[id], 0, sizeof(players[id]));
 		show_room_status();
 	} else if (type == PKT_PLAYER_STATE && my_id >= 0) {
@@ -426,25 +426,25 @@ static void client_disconnected(uint32_t reason) {
 	memset(players, 0, sizeof(players));
 	memset(&race, 0, sizeof(race));
 	switch (reason) {
-		case REASON_FULL:     set_status("No se pudo entrar: la sala esta llena"); break;
-		case REASON_VERSION:  set_status("No se pudo entrar: el anfitrion usa otra version de NetPoP"); break;
-		case REASON_LEVELS:   set_status("No se pudo entrar: el anfitrion usa otros niveles"); break;
-		case REASON_BAD_DATA: set_status("No se pudo entrar: el anfitrion rechazo la conexion"); break;
+		case REASON_FULL:     set_status("Could not join: the room is full"); break;
+		case REASON_VERSION:  set_status("Could not join: the host uses a different version of NetPoP"); break;
+		case REASON_LEVELS:   set_status("Could not join: the host uses different levels"); break;
+		case REASON_BAD_DATA: set_status("Could not join: the host refused the connection"); break;
 		default:
-			if (was_in_room) set_status("Desconectado del anfitrion");
-			else set_status("No responde nadie en %s:%d", net_config.address, net_config.port);
+			if (was_in_room) set_status("Disconnected from the host");
+			else set_status("No answer from %s:%d", net_config.address, net_config.port);
 			break;
 	}
 }
 
-// ---- Funciones publicas ----
+// ---- Public functions ----
 
 bool net_start(uint32_t levels_crc, char* error, int error_size) {
 	if (net_config.mode == NET_MODE_OFF) return true;
 	my_levels_crc = levels_crc;
 
 	if (enet_initialize() != 0) {
-		snprintf(error, error_size, "No se pudo iniciar la red.");
+		snprintf(error, error_size, "Could not start the network.");
 		return false;
 	}
 
@@ -453,24 +453,24 @@ bool net_start(uint32_t levels_crc, char* error, int error_size) {
 
 	if (net_config.mode == NET_MODE_HOST) {
 		address.host = ENET_HOST_ANY;
-		// El anfitrion no se conecta a si mismo, asi que sobra un sitio.
-		// Sirve para poder contestar "sala llena" al jugador numero 9.
+		// The host doesn't connect to itself, so there is one spare slot.
+		// It is used to answer "room full" to the 9th player.
 		host = enet_host_create(&address, NET_MAX_PLAYERS, CHANNEL_COUNT, 0, 0);
 		if (host == NULL) {
 			enet_deinitialize();
-			snprintf(error, error_size, "No se pudo abrir la sala en el puerto %d. Puede que otro programa ya lo use.", net_config.port);
+			snprintf(error, error_size, "Could not open the room on port %d. Another program may be using it.", net_config.port);
 			return false;
 		}
 		my_id = 0;
 		players[0].active = true;
 		memcpy(players[0].name, net_config.player_name, sizeof(players[0].name));
 		memcpy(room_name, net_config.room_name, sizeof(room_name));
-		printf("[red] Sala abierta en el puerto %d\n", net_config.port);
+		printf("[net] Room open on port %d\n", net_config.port);
 		show_room_status();
 	} else {
 		if (enet_address_set_host(&address, net_config.address) != 0) {
 			enet_deinitialize();
-			snprintf(error, error_size, "No se encuentra la direccion \"%s\".", net_config.address);
+			snprintf(error, error_size, "Could not find the address \"%s\".", net_config.address);
 			return false;
 		}
 		host = enet_host_create(NULL, 1, CHANNEL_COUNT, 0, 0);
@@ -479,11 +479,11 @@ bool net_start(uint32_t levels_crc, char* error, int error_size) {
 			if (host != NULL) enet_host_destroy(host);
 			host = NULL;
 			enet_deinitialize();
-			snprintf(error, error_size, "No se pudo preparar la conexion.");
+			snprintf(error, error_size, "Could not set up the connection.");
 			return false;
 		}
 		enet_peer_timeout(server_peer, 1u << 20, CONNECT_TIMEOUT_MS, CONNECT_TIMEOUT_MS);
-		set_status("Conectando con %s:%d...", net_config.address, net_config.port);
+		set_status("Connecting to %s:%d...", net_config.address, net_config.port);
 	}
 	host->maximumPacketSize = sizeof(((buffer_type*)0)->data);
 	return true;
@@ -497,7 +497,7 @@ bool net_update(void) {
 	while (enet_host_service(host, &event, 0) > 0) {
 		switch (event.type) {
 			case ENET_EVENT_TYPE_CONNECT:
-				if (is_host) event.peer->data = (void*)(uintptr_t)enet_time_get(); // hora de llegada
+				if (is_host) event.peer->data = (void*)(uintptr_t)enet_time_get(); // arrival time
 				else client_send_hello();
 				break;
 			case ENET_EVENT_TYPE_RECEIVE: {
@@ -566,7 +566,7 @@ bool net_get_player(int id, net_state_type* state) {
 void net_start_race(const net_race_type* info) {
 	if (host == NULL || my_id != 0) return;
 	begin_race((uint8_t)(race.number + 1), info);
-	race.just_started = false; // el anfitrion ya esta jugando
+	race.just_started = false; // the host is already playing
 	buffer_type out = {0};
 	put_race(&out);
 	send_to_others(&out, 0);
@@ -577,7 +577,7 @@ bool net_get_race(net_race_type* info) {
 	if (!race.active) return false;
 	if (info == NULL) return true;
 	*info = race.info;
-	if (info->minutes > 0) { // cero o menos: sin limite de tiempo
+	if (info->minutes > 0) { // zero or less: no time limit
 		int left = (info->minutes - 1) * TICKS_PER_MINUTE + info->ticks;
 		left -= (int)((uint64_t)(enet_time_get() - race.start_time) * TICKS_PER_SECOND / 1000);
 		if (left < 1) left = 1;

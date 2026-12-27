@@ -1,8 +1,8 @@
-// NetPoP: Prince of Persia con multijugador online (basado en SDLPoP).
-// Copia este archivo en la carpeta "user/gamedefs" de NukemNet y reinicia NukemNet.
-// Traduce cada sala de NukemNet a las opciones de arranque de NetPoP.exe:
-//   Anfitrion: NetPoP.exe -name <apodo> -room <sala> -host <puerto>
-//   Los demas: NetPoP.exe -name <apodo> -connect <ip>:<puerto>
+// NetPoP: Prince of Persia with online multiplayer (based on SDLPoP).
+// Copy this file to NukemNet's "user/gamedefs" folder and restart NukemNet.
+// Translates each NukemNet room into NetPoP.exe's command-line options:
+//   Host:    NetPoP.exe -name <nickname> -room <room> -host <port>
+//   Others:  NetPoP.exe -name <nickname> -connect <ip>:<port>
 module.exports = function () {
 
     const multi = ['multiplayer'];
@@ -21,13 +21,13 @@ module.exports = function () {
                     main: {path: 'NetPoP.exe'},
                 },
                 runnables: {
-                    // Los demas jugadores arrancan cuando la sala del anfitrion ya esta abierta
+                    // The other players start once the host's room is open
                     multiplayer: {file: 'main', waitForListenPortOnProto: 'udp'},
                     singleplayer: {file: 'main'},
                 },
                 parameters: {
                     name: {order: -150, modeSupport: multi, type: 'static', for: 'private',
-                        value: c => ['-name', String(c.MyName || 'Jugador')]},
+                        value: c => ['-name', String(c.MyName || 'Player')]},
 
                     host: {order: -100, modeSupport: multi, type: 'static', for: 'host-only-private',
                         value: c => ['-room', String(c.GameRoom.ChanName || 'NukemNet').replace(/^#/, ''),
@@ -36,7 +36,7 @@ module.exports = function () {
                     connect: {order: -100, modeSupport: multi, type: 'static', for: 'client-only-private',
                         value: c => ['-connect', `${c.GameRoom.DestIp}:${c.GameRoom.DestPort}`]},
 
-                    // Con "res", NukemNet envia el archivo a los jugadores que no lo tengan
+                    // With "res", NukemNet sends the file to players who don't have it
                     levelset: {order: 10, modeSupport: multiAndSingle, type: 'file', res: 'maps', for: 'shared',
                         label: 'Levels', optional: true,
                         description: 'Custom LEVELS.DAT file (for example, made with apoplexy). Empty = original levels',

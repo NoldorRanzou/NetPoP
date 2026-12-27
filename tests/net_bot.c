@@ -1,8 +1,8 @@
 /*
-NetPoP: jugador falso para probar la red sin tener que jugar.
-Uso: net_bot <ip:puerto> <nombre> <segundos> <habitacion> <x> <y> <fotograma> <nivel terminado o 0> [espada] [accion] [direccion] [fila]
-Entra en la sala, espera la salida, se queda quieto en ese punto y muestra lo que recibe.
-Este archivo forma parte de NetPoP, basado en SDLPoP (GPL v3 o posterior).
+NetPoP: fake player to test the network without having to play.
+Usage: net_bot <ip:port> <name> <seconds> <room> <x> <y> <frame> <finished level or 0> [sword] [action] [direction] [row]
+Joins the room, waits for the start, stands still at that spot and prints what it receives.
+This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 */
 #include "../src/net/net.h"
 #include "../src/net/net_cli.h"
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
 		if (net_take_race_start()) {
 			net_race_type race;
 			net_get_race(&race);
-			printf("BOT salida: nivel %d, reloj %d:%d\n", race.level, race.minutes, race.ticks);
+			printf("BOT start: level %d, clock %d:%d\n", race.level, race.minutes, race.ticks);
 			me.level = race.level;
 			racing = true;
 		}
@@ -42,11 +42,11 @@ int main(int argc, char** argv) {
 			net_state_type s;
 			if (net_get_player(id, &s) && !seen[id]) {
 				seen[id] = true;
-				printf("BOT ve al jugador %d: nivel %d habitacion %d x %d y %d fotograma %d direccion %d fila %d\n", id, s.level, s.room, s.x, s.y, s.frame, s.direction, s.curr_row);
+				printf("BOT sees player %d: level %d room %d x %d y %d frame %d direction %d row %d\n", id, s.level, s.room, s.x, s.y, s.frame, s.direction, s.curr_row);
 			}
 		}
 		net_place_type p;
-		while (net_take_place(&p)) printf("BOT resultado: %s nivel %d puesto %d\n", p.name, p.level, p.place);
+		while (net_take_place(&p)) printf("BOT result: %s level %d place %d\n", p.name, p.level, p.place);
 		fflush(stdout);
 		Sleep(83);
 	}

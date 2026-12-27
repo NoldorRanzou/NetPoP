@@ -1,6 +1,6 @@
 /*
-NetPoP: union entre el juego (SDLPoP) y el modulo de red.
-Este archivo forma parte de NetPoP, basado en SDLPoP (GPL v3 o posterior).
+NetPoP: glue between the game (SDLPoP) and the network module.
+This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 */
 #include "../common.h"
 #include "net.h"
@@ -44,7 +44,7 @@ static uint32_t crc32_add(uint32_t crc, const byte* data, int size) {
 	return crc;
 }
 
-// Calcula una "huella" de los niveles tal como los carga el juego, vengan de un archivo .DAT o de una carpeta.
+// Calculates a fingerprint of the levels as the game loads them, whether from a .DAT file or from a folder.
 static uint32_t get_levels_crc(void) {
 	uint32_t crc = 0xFFFFFFFFu;
 	for (int i = 0; i < LEVEL_RESOURCE_COUNT; ++i) {
@@ -69,7 +69,7 @@ void net_game_start(void) {
 	dat_type* original = open_dat("LEVELS.DAT", 0);
 	dat_type* custom = net_game_open_levelset();
 	if (custom != NULL && !has_any_level(custom)) {
-		snprintf(error, sizeof(error), "\"%s\" no existe o no es un archivo de niveles.", net_config.levelset_path);
+		snprintf(error, sizeof(error), "\"%s\" does not exist or is not a level file.", net_config.levelset_path);
 		fail(error);
 	}
 	uint32_t crc = get_levels_crc();
@@ -77,7 +77,7 @@ void net_game_start(void) {
 	close_dat(original);
 
 	if (net_config.mode == NET_MODE_OFF) return;
-	printf("[red] Huella de los niveles: %08X\n", crc);
+	printf("[net] Levels fingerprint: %08X\n", crc);
 	if (!net_start(crc, error, sizeof(error))) fail(error);
 	atexit(net_shutdown);
 	net_game_update();
@@ -90,9 +90,9 @@ void net_game_update(void) {
 	SDL_SetWindowTitle(window_, title);
 }
 
-// ---- Carrera ----
+// ---- Race ----
 
-static bool clock_pending = false; // el proximo inicio de partida debe usar el reloj de la carrera
+static bool clock_pending = false; // the next new game must use the race clock
 
 static void start_race_here(void) {
 	net_race_type race;
@@ -110,7 +110,7 @@ static void start_race_here(void) {
 		is_global_fading = 0;
 	}
 #endif
-	start_game(); // no regresa
+	start_game(); // doesn't return
 }
 
 void net_game_check_race(void) {
@@ -118,8 +118,8 @@ void net_game_check_race(void) {
 }
 
 bool net_game_may_start(void) {
-	if (net_config.mode != NET_MODE_CLIENT || net_get_my_id() < 0) return true; // sin sala se puede jugar solo
-	if (net_get_race(NULL)) start_race_here(); // volver a una carrera que sigue en marcha
+	if (net_config.mode != NET_MODE_CLIENT || net_get_my_id() < 0) return true; // outside a room you can play alone
+	if (net_get_race(NULL)) start_race_here(); // go back to a race that is still in progress
 	return false;
 }
 
@@ -139,14 +139,14 @@ void net_game_new_game(int level) {
 }
 
 void net_game_level_finished(int level) {
-	if (net_config.mode == NET_MODE_OFF || level == 0) return; // el nivel 0 es la demostracion
+	if (net_config.mode == NET_MODE_OFF || level == 0) return; // level 0 is the demo
 	net_send_level_finished(level);
-	net_game_update(); // la escena siguiente puede tardar: enviarlo ya
+	net_game_update(); // the next cutscene can take a while: send it now
 }
 
-// La letra del juego solo tiene caracteres ingleses: cambia las vocales con acento y la ene por las simples.
+// The game font only has English characters: replace accented letters with plain ones.
 static void copy_name_for_game(char* dst, int size, const char* src) {
-	static const char from[] = "áéíóúüñÁÉÍÓÚÜÑ"; // dos bytes cada una
+	static const char from[] = "áéíóúüñÁÉÍÓÚÜÑ"; // two bytes each
 	static const char to[] = "aeiouunAEIOUUN";
 	int length = 0;
 	while (*src != '\0' && length < size - 1) {
@@ -176,20 +176,21 @@ static void show_next_place(void) {
 	char name[17];
 	char text[64];
 	copy_name_for_game(name, sizeof(name), place.name);
-	// Si el aviso no cabe en la linea de abajo, SDLPoP solo mostraria el final: acorta el nombre hasta que quepa.
+	const char* ordinal = place.place == 1 ? "ST" : place.place == 2 ? "ND" : place.place == 3 ? "RD" : "TH"; // at most 8 players
+	// If the notice doesn't fit in the bottom line, SDLPoP would only show its end: shorten the name until it fits.
 	for (int length = (int)strlen(name); length > 0; --length) {
 		name[length] = '\0';
 		if (place.level != NET_GAME_END) {
-			snprintf(text, sizeof(text), "%s: NIVEL %d, PUESTO %d", name, place.level, place.place);
+			snprintf(text, sizeof(text), "%s: LEVEL %d, %d%s PLACE", name, place.level, place.place, ordinal);
 		} else if (place.place == 1) {
-			snprintf(text, sizeof(text), "%s GANA LA CARRERA", name);
+			snprintf(text, sizeof(text), "%s WINS THE RACE", name);
 		} else {
-			snprintf(text, sizeof(text), "%s LLEGA EN EL PUESTO %d", name, place.place);
+			snprintf(text, sizeof(text), "%s FINISHES IN %d%s PLACE", name, place.place, ordinal);
 		}
 		if (get_line_width(text, (int)strlen(text)) <= rect_bottom_text.right - rect_bottom_text.left - 4) break;
 	}
 	display_text_bottom(text);
-	text_time_total = 60; // 5 segundos
+	text_time_total = 60; // 5 seconds
 	text_time_remaining = 60;
 	wait_ticks = 24;
 }
@@ -212,22 +213,22 @@ void net_game_tick(void) {
 	show_next_place();
 }
 
-// ---- Dibujar a los demas jugadores ----
+// ---- Drawing the other players ----
 
-// Colores de la paleta del Principe que forman la tunica.
+// Colors of the Prince's palette that make up the tunic.
 #define TUNIC_LIGHT 15
 #define TUNIC_DARK 7
 
-// Tunica clara y oscura de cada jugador. El anfitrion lleva la original.
+// Light and dark tunic color of each player. The host wears the original one.
 static const SDL_Color tunic_colors[NET_MAX_PLAYERS][2] = {
-	{{252, 252, 216, 255}, {216, 184, 160, 255}}, // blanco
-	{{236,  72,  72, 255}, {168,  40,  48, 255}}, // rojo
-	{{ 96, 144, 252, 255}, { 56,  92, 196, 255}}, // azul
-	{{ 88, 208,  88, 255}, { 48, 144,  56, 255}}, // verde
-	{{252, 224,  64, 255}, {200, 160,  32, 255}}, // amarillo
-	{{200, 104, 240, 255}, {140,  60, 180, 255}}, // morado
-	{{ 72, 224, 224, 255}, { 32, 152, 160, 255}}, // turquesa
-	{{252, 152,  48, 255}, {196, 100,  24, 255}}, // naranja
+	{{252, 252, 216, 255}, {216, 184, 160, 255}}, // white
+	{{236,  72,  72, 255}, {168,  40,  48, 255}}, // red
+	{{ 96, 144, 252, 255}, { 56,  92, 196, 255}}, // blue
+	{{ 88, 208,  88, 255}, { 48, 144,  56, 255}}, // green
+	{{252, 224,  64, 255}, {200, 160,  32, 255}}, // yellow
+	{{200, 104, 240, 255}, {140,  60, 180, 255}}, // purple
+	{{ 72, 224, 224, 255}, { 32, 152, 160, 255}}, // turquoise
+	{{252, 152,  48, 255}, {196, 100,  24, 255}}, // orange
 };
 
 static void set_tunic(SDL_Palette* palette, int player) {
@@ -236,7 +237,7 @@ static void set_tunic(SDL_Palette* palette, int player) {
 	SDL_SetPaletteColors(palette, &tunic_colors[player][1], TUNIC_DARK, 1);
 }
 
-// El jugador local tambien lleva su color, para que todos vean lo mismo.
+// The local player wears their color too, so everyone sees the same.
 static void color_local_kid(void) {
 	static const chtab_type* colored_chtab = NULL;
 	static int colored_player = 0;
@@ -250,7 +251,7 @@ static void color_local_kid(void) {
 	colored_player = player;
 }
 
-// Crea la copia del Principe con la tunica de otro color, la primera vez que hace falta.
+// Creates the copy of the Prince with a different tunic color, the first time it is needed.
 static bool prepare_player_sprites(int player) {
 	chtab_type** copy = &chtab_addrs[id_chtab_10_net_players + player];
 	const chtab_type* kid = chtab_addrs[id_chtab_2_kid];
@@ -265,14 +266,14 @@ static bool prepare_player_sprites(int player) {
 		image_type* image = SDL_DuplicateSurface(kid->images[i]);
 		(*copy)->images[i] = image;
 		if (image == NULL || image->format->palette == NULL) continue;
-		// Paleta propia: la copia podria compartirla con la imagen original.
+		// Separate palette: the copy could share it with the original image.
 		const SDL_Palette* old_palette = kid->images[i]->format->palette;
 		SDL_Palette* palette = SDL_AllocPalette(old_palette->ncolors);
 		if (palette == NULL) continue;
 		SDL_SetPaletteColors(palette, old_palette->colors, 0, old_palette->ncolors);
 		set_tunic(palette, player);
 		SDL_SetSurfacePalette(image, palette);
-		SDL_FreePalette(palette); // la imagen conserva su propia referencia
+		SDL_FreePalette(palette); // the image keeps its own reference
 	}
 	return true;
 }
@@ -281,7 +282,7 @@ typedef struct tile_area_type {
 	short top_row, col_right, col_left;
 } tile_area_type;
 
-// Zona de baldosas que ocupaba cada jugador en el fotograma anterior: hay que volver a dibujarla.
+// Tiles each player covered in the previous frame: they must be redrawn.
 static const tile_area_type empty_area = {99, -1, 99};
 static tile_area_type previous_areas[NET_MAX_PLAYERS];
 
@@ -299,7 +300,7 @@ static void draw_player(int id, const net_state_type* state) {
 	Char.charid = charid_0_kid;
 	Char.alive = -1;
 
-	// Los mismos pasos que add_kid_to_objtable(), con las imagenes de este jugador.
+	// Same steps as add_kid_to_objtable(), with this player's images.
 	prev_char_top_row = previous_areas[id].top_row;
 	prev_char_col_right = previous_areas[id].col_right;
 	prev_char_col_left = previous_areas[id].col_left;
@@ -316,7 +317,7 @@ static void draw_player(int id, const net_state_type* state) {
 	previous_areas[id].col_right = prev_char_col_right;
 	previous_areas[id].col_left = prev_char_col_left;
 	obj_chtab = id_chtab_10_net_players + id;
-	add_objtable(2); // se dibuja igual que un guardia
+	add_objtable(2); // drawn the same way as a guard
 	add_sword_to_objtable();
 }
 
@@ -324,7 +325,7 @@ void net_game_draw_players(void) {
 	if (net_config.mode == NET_MODE_OFF) return;
 	color_local_kid();
 
-	// La partida local no debe notar que hemos usado sus variables.
+	// The local game must not notice that we used its variables.
 	const char_type saved_char = Char;
 	const frame_type saved_frame = cur_frame;
 	const tile_area_type saved_area = {prev_char_top_row, prev_char_col_right, prev_char_col_left};

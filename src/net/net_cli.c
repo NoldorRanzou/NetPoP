@@ -1,6 +1,6 @@
 /*
-NetPoP: opciones de arranque relacionadas con la red.
-Este archivo forma parte de NetPoP, basado en SDLPoP (GPL v3 o posterior).
+NetPoP: network-related command-line options.
+This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 */
 #include "net_cli.h"
 
@@ -11,8 +11,8 @@ Este archivo forma parte de NetPoP, basado en SDLPoP (GPL v3 o posterior).
 net_config_type net_config = {
 	.mode = NET_MODE_OFF,
 	.port = NET_DEFAULT_PORT,
-	.player_name = "Jugador",
-	.room_name = "Sala de NetPoP",
+	.player_name = "Player",
+	.room_name = "NetPoP room",
 };
 
 static bool parse_port(const char* text, uint16_t* port) {
@@ -23,7 +23,7 @@ static bool parse_port(const char* text, uint16_t* port) {
 	return true;
 }
 
-// Copia un texto. Devuelve false si esta vacio o no cabe.
+// Copies a text. Returns false if it is empty or doesn't fit.
 static bool copy_text(char* dst, size_t size, const char* src) {
 	size_t length = strlen(src);
 	if (length == 0 || length >= size) return false;
@@ -31,21 +31,21 @@ static bool copy_text(char* dst, size_t size, const char* src) {
 	return true;
 }
 
-// Copia un nombre. Si es demasiado largo lo recorta y si esta vacio deja el que habia:
-// un apodo raro (por ejemplo, el que envia NukemNet) no debe impedir jugar.
+// Copies a name. If it is too long it gets cut, and if it is empty the previous one is kept:
+// an unusual nickname (for example, one sent by NukemNet) must not prevent playing.
 static void copy_name(char* dst, size_t size, const char* src) {
 	size_t length = strlen(src);
 	if (length == 0) return;
 	if (length >= size) {
 		length = size - 1;
-		// No cortar por la mitad una letra UTF-8 de varios bytes (acentos, enes...).
+		// Don't cut a multi-byte UTF-8 letter in half.
 		while (length > 0 && ((unsigned char)src[length] & 0xC0) == 0x80) --length;
 	}
 	memcpy(dst, src, length);
 	dst[length] = '\0';
 }
 
-// Separa "direccion:puerto". El puerto es opcional.
+// Splits "address:port". The port is optional.
 static bool parse_address(const char* text) {
 	char buffer[NET_HOSTNAME_SIZE + 8];
 	if (!copy_text(buffer, sizeof(buffer), text)) return false;
@@ -58,7 +58,7 @@ static bool parse_address(const char* text) {
 }
 
 bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
-	int kept = 1; // argv[0] es el nombre del programa
+	int kept = 1; // argv[0] is the program name
 	bool want_host = false;
 	bool want_connect = false;
 
@@ -68,10 +68,10 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 
 		if (strcmp(option, "-host") == 0) {
 			want_host = true;
-			// El puerto es opcional: "-host" o "-host 27015".
+			// The port is optional: "-host" or "-host 27015".
 			if (value != NULL && value[0] >= '0' && value[0] <= '9') {
 				if (!parse_port(value, &net_config.port)) {
-					snprintf(error, error_size, "El puerto \"%s\" no es correcto. Debe ser un numero entre 1 y 65535.", value);
+					snprintf(error, error_size, "The port \"%s\" is not valid. It must be a number between 1 and 65535.", value);
 					return false;
 				}
 				++i;
@@ -85,11 +85,11 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 		bool is_levelset = strcmp(option, "-levelset") == 0;
 
 		if (!is_connect && !is_name && !is_room && !is_levelset) {
-			argv[kept++] = argv[i]; // no es nuestra: se la dejamos a SDLPoP
+			argv[kept++] = argv[i]; // not ours: leave it for SDLPoP
 			continue;
 		}
 		if (value == NULL) {
-			snprintf(error, error_size, "Falta un valor despues de %s.", option);
+			snprintf(error, error_size, "Missing value after %s.", option);
 			return false;
 		}
 		++i;
@@ -106,7 +106,7 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 			ok = copy_text(net_config.levelset_path, sizeof(net_config.levelset_path), value);
 		}
 		if (!ok) {
-			snprintf(error, error_size, "El valor \"%.100s\" no es correcto para %s (vacio, demasiado largo o mal escrito).", value, option);
+			snprintf(error, error_size, "The value \"%.100s\" is not valid for %s (empty, too long or malformed).", value, option);
 			return false;
 		}
 	}
@@ -115,7 +115,7 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 	*argc = kept;
 
 	if (want_host && want_connect) {
-		snprintf(error, error_size, "Usa -host o -connect, pero no los dos a la vez.");
+		snprintf(error, error_size, "Use either -host or -connect, not both.");
 		return false;
 	}
 	if (want_host) net_config.mode = NET_MODE_HOST;
