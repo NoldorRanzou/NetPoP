@@ -110,6 +110,34 @@
             "MIMode": "gdb",
             "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe",
             "preLaunchTask": "Build game"
+        },
+        {
+            "name": "Room list",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/NetPoP.exe",
+            "args": ["-rooms"],
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                { "name": "PATH", "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}" }
+            ],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe",
+            "preLaunchTask": "Build game"
+        },
+        {
+            "name": "Start master server (list of rooms)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/NetPoP-Master.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                { "name": "PATH", "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}" }
+            ],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe",
+            "preLaunchTask": "Build game"
         }
     ]
 }

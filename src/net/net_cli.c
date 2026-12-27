@@ -14,6 +14,7 @@ net_config_type net_config = {
 	.player_name = "Player",
 	.room_name = "NetPoP room",
 	.min_players = 1,
+	.is_public = 1,
 	.allow_spectators = 1,
 	.max_spectators = 4,
 	.match = {
@@ -48,8 +49,9 @@ static const struct {
 	{"-video",      &net_config.video,             0,   1},
 	{"-audio",      &net_config.audio,             0,   1},
 	{"-minplayers", &net_config.min_players,       1,   8},
+	{"-public",     &net_config.is_public,         0,   1},
 };
-#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 5)
+#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 6)
 #define MATCH_NUMBER_COUNT ((int)(sizeof(match_numbers) / sizeof(match_numbers[0])))
 
 // In the order of net_potions_type.
@@ -114,6 +116,31 @@ static bool parse_address(const char* text) {
 	return copy_text(net_config.address, sizeof(net_config.address), buffer);
 }
 
+void net_config_load(const char* path) {
+	char line[256], key[16], value[200];
+	FILE* file = fopen(path, "r");
+	if (file == NULL) return; // it is optional
+	while (fgets(line, sizeof(line), file) != NULL) {
+		if (sscanf(line, " %15[a-z] = %199[^\r\n]", key, value) != 2) continue; // comments and empty lines
+		size_t length = strlen(value);
+		while (length > 0 && value[length - 1] == ' ') value[--length] = '\0';
+		if (strcmp(key, "name") == 0) copy_name(net_config.player_name, sizeof(net_config.player_name), value);
+		if (strcmp(key, "master") == 0) copy_text(net_config.master, sizeof(net_config.master), value);
+	}
+	fclose(file);
+}
+
+bool net_config_save(const char* path) {
+	FILE* file = fopen(path, "w");
+	if (file == NULL) return false;
+	fprintf(file, "# NetPoP settings\n");
+	fprintf(file, "# name: what the other players see\n");
+	fprintf(file, "# master: address of the server with the list of rooms, for example 203.0.113.5:27000\n");
+	fprintf(file, "name = %s\n", net_config.player_name);
+	fprintf(file, "%smaster = %s\n", net_config.master[0] != '\0' ? "" : "# ", net_config.master);
+	return fclose(file) == 0;
+}
+
 bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 	int kept = 1; // argv[0] is the program name
 	bool want_host = false;
@@ -142,17 +169,27 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 			continue;
 		}
 
+		if (strcmp(option, "-rooms") == 0) {
+			net_config.show_rooms = true;
+			continue;
+		}
+		if (strcmp(option, "-nukemnet") == 0) {
+			net_config.from_nukemnet = true;
+			continue;
+		}
+
 		bool is_connect = strcmp(option, "-connect") == 0;
 		bool is_name = strcmp(option, "-name") == 0;
 		bool is_room = strcmp(option, "-room") == 0;
 		bool is_levelset = strcmp(option, "-levelset") == 0;
 		bool is_mode = strcmp(option, "-mode") == 0;
+		bool is_master = strcmp(option, "-master") == 0;
 		bool is_potions = strcmp(option, "-potions") == 0;
 		int number = 0;
 		while (number < MATCH_NUMBER_COUNT && strcmp(option, match_numbers[number].option) != 0) ++number;
 		bool is_number = number < MATCH_NUMBER_COUNT;
 
-		if (!is_connect && !is_name && !is_room && !is_levelset && !is_mode && !is_potions && !is_number) {
+		if (!is_connect && !is_name && !is_room && !is_levelset && !is_mode && !is_master && !is_potions && !is_number) {
 			argv[kept++] = argv[i]; // not ours: leave it for SDLPoP
 			continue;
 		}
@@ -170,6 +207,8 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 			copy_name(net_config.player_name, sizeof(net_config.player_name), value);
 		} else if (is_room) {
 			copy_name(net_config.room_name, sizeof(net_config.room_name), value);
+		} else if (is_master) {
+			ok = copy_text(net_config.master, sizeof(net_config.master), value);
 		} else if (is_mode) {
 			if (strcmp(value, "race") == 0) {
 				net_config.game_mode = NET_GAME_RACE;
@@ -228,6 +267,10 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 	}
 	if (net_config.spectate && want_host && (!net_config.allow_spectators || net_config.max_spectators == 0)) {
 		snprintf(error, error_size, "The host can't use -spectate if spectators are not allowed (-allowspec 0 or -maxspec 0).");
+		return false;
+	}
+	if (net_config.show_rooms && (want_host || want_connect)) {
+		snprintf(error, error_size, "-rooms can't be used with -host, -dedicated or -connect.");
 		return false;
 	}
 	if (want_host) net_config.mode = NET_MODE_HOST;

@@ -60,6 +60,10 @@ typedef struct net_config_type {
 	int video;           // -video 1: opens the window and follows the players, for streaming
 	int audio;           // -audio 1
 	int min_players;     // -minplayers: a match starts when there are this many
+	bool show_rooms;    // -rooms: opens the room list at the start
+	bool from_nukemnet; // -nukemnet: only for the room list
+	char master[NET_HOSTNAME_SIZE]; // -master <address>[:<port>] or "off"
+	int is_public;      // -public: 0 = the room doesn't appear in any list
 	// Only the host's choices count:
 	net_game_mode_type game_mode; // -mode
 	int allow_spectators; // -allowspec: 0 = nobody can watch
@@ -71,6 +75,10 @@ extern net_config_type net_config;
 
 // Returns false if any rule is out of range.
 bool net_match_is_valid(const net_match_type* match);
+
+// netpop.cfg: the player's name and the address of the master server. The options of the command line win.
+void net_config_load(const char* path);
+bool net_config_save(const char* path);
 
 // Reads NetPoP's options and REMOVES them from argv, so SDLPoP doesn't mistake them for its own
 // (for example, SDLPoP treats any option that starts with "-h" as "-help").

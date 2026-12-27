@@ -8,11 +8,20 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 // Called in main(), before SDLPoP reads its options.
 void net_game_parse_options(int* argc, char** argv);
 
-// Returns true if the game was started with -host or -connect.
+// Returns true if we are in a room or trying to join one.
 bool net_game_is_online(void);
+
+// Returns true if the title must be shown at once, without the screen that waits for a key.
+bool net_game_skips_info(void);
 
 // Called once, when the window and the game options are ready.
 void net_game_start(void);
+
+// Room list: these can be used on the title screen. They return false if something is wrong, with an explanation in "error".
+bool net_game_join(int port, char* error, int error_size); // the address is in net_config
+bool net_game_create_room(int mode, char* error, int error_size);
+void net_game_leave_room(void);
+bool net_game_save_config(void);
 
 // Called every time the game handles the keyboard, also while paused.
 void net_game_update(void);

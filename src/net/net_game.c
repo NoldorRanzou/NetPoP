@@ -69,8 +69,24 @@ int net_game_filter_key(int key) {
 	}
 }
 
+// Next to the program.
+static bool get_config_path(char* path, int size) {
+	char* folder = SDL_GetBasePath();
+	if (folder == NULL) return false;
+	snprintf(path, size, "%snetpop.cfg", folder);
+	SDL_free(folder);
+	return true;
+}
+
+bool net_game_save_config(void) {
+	char path[POP_MAX_PATH];
+	return get_config_path(path, sizeof(path)) && net_config_save(path);
+}
+
 void net_game_parse_options(int* argc, char** argv) {
 	char error[256];
+	char path[POP_MAX_PATH];
+	if (get_config_path(path, sizeof(path))) net_config_load(path);
 	if (!net_cli_parse(argc, argv, error, sizeof(error))) fail(error);
 	if (net_config.dedicated) prepare_server();
 }
@@ -101,6 +117,7 @@ static net_levels_type my_levels;
 
 // Reads the levels as the game loads them, whether from a .DAT file or from a folder, and calculates their fingerprint.
 static void read_levels(void) {
+	memset(&my_levels, 0, sizeof(my_levels));
 	uint32_t crc = 0xFFFFFFFFu;
 	for (int i = 0; i < LEVEL_RESOURCE_COUNT; ++i) {
 		int size = 0;
@@ -156,27 +173,71 @@ bool net_game_is_online(void) {
 	return net_config.mode != NET_MODE_OFF;
 }
 
-void net_game_start(void) {
-	char error[256];
+bool net_game_skips_info(void) {
+	return net_game_is_online() || net_config.show_rooms;
+}
+
+// Reads the levels again, because the default ones depend on the mode.
+static bool open_room(char* error, int error_size) {
+	static bool uses_default_arena = false;
+	if (uses_default_arena) net_config.levelset_path[0] = '\0';
+	uses_default_arena = false;
 	if (net_config.mode == NET_MODE_HOST && net_config.game_mode == NET_GAME_DEATHMATCH && net_config.levelset_path[0] == '\0') {
+		uses_default_arena = true;
 		snprintf(net_config.levelset_path, sizeof(net_config.levelset_path), "%s", locate_file(DEFAULT_ARENA));
 	}
 	dat_type* original = open_dat("LEVELS.DAT", 0);
 	dat_type* levelset = net_game_open_levelset();
-	if (levelset != NULL && !has_any_level(levelset)) {
-		snprintf(error, sizeof(error), "\"%s\" does not exist or is not a level file.", net_config.levelset_path);
-		fail(error);
-	}
-	read_levels();
+	bool ok = levelset == NULL || has_any_level(levelset);
+	if (ok) read_levels();
+	else snprintf(error, error_size, "\"%s\" does not exist or is not a level file.", net_config.levelset_path);
 	if (levelset != NULL) close_dat(levelset);
 	close_dat(original);
 
-	if (net_config.mode == NET_MODE_OFF) return;
-	if (net_config.dedicated) custom->skip_title = 0; // the server waits in the title
+	if (!ok || net_config.mode == NET_MODE_OFF) return ok;
 	printf("[net] Levels fingerprint: %08X\n", my_levels.crc);
-	if (!net_start(&my_levels, error, sizeof(error))) fail(error);
+	return net_start(&my_levels, error, error_size);
+}
+
+void net_game_start(void) {
+	char error[256];
+	if (!open_room(error, sizeof(error))) fail(error);
 	atexit(net_shutdown);
+	// The server and the room list wait in the title.
+	if (net_config.dedicated || net_config.show_rooms) custom->skip_title = 0;
 	net_game_update();
+}
+
+void net_game_leave_room(void) {
+	net_leave_room();
+	net_config.mode = NET_MODE_OFF;
+	net_config.spectate = false;
+	if (window_ != NULL) SDL_SetWindowTitle(window_, "NetPoP");
+}
+
+bool net_game_join(int port, char* error, int error_size) {
+	bool spectate = net_config.spectate;
+	net_game_leave_room();
+	net_config.spectate = spectate;
+	net_config.port = (uint16_t)port;
+	net_config.mode = NET_MODE_CLIENT;
+	if (open_room(error, error_size)) return true;
+	net_game_leave_room();
+	return false;
+}
+
+bool net_game_create_room(int mode, char* error, int error_size) {
+	net_game_leave_room();
+	net_config.mode = NET_MODE_HOST;
+	net_config.game_mode = (net_game_mode_type)mode;
+	snprintf(net_config.room_name, sizeof(net_config.room_name), "%s's room", net_config.player_name);
+	// Another room on this computer may be using the first port.
+	for (int i = 0; i < 10; ++i) {
+		net_config.port = (uint16_t)(NET_DEFAULT_PORT + i);
+		if (open_room(error, error_size)) return true;
+	}
+	net_game_leave_room();
+	return false;
 }
 
 static net_state_type last_state;

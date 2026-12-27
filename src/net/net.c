@@ -9,13 +9,13 @@ the host answers WELCOME, or disconnects it with one of the REASON_* codes.
 
 #include "net.h"
 #include "net_cli.h"
+#include "net_lobby.h"
 
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 
 #define PROTOCOL_MAGIC 0x504F504Eu // "NPOP"
-#define PROTOCOL_VERSION 8
 
 enum { CHANNEL_UNRELIABLE = 0, CHANNEL_RELIABLE = 1, CHANNEL_COUNT = 2 };
 
@@ -501,7 +501,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	uint8_t version = get_u8(in);
 	if (in->error || magic != PROTOCOL_MAGIC) { enet_peer_disconnect(peer, REASON_BAD_DATA); return; }
 	// Check the version first, because the rest can change between versions.
-	if (version != PROTOCOL_VERSION) { enet_peer_disconnect(peer, REASON_VERSION); return; }
+	if (version != NET_PROTOCOL_VERSION) { enet_peer_disconnect(peer, REASON_VERSION); return; }
 	uint32_t crc = get_u32(in);
 	bool spectator = get_u8(in) != 0;
 	get_text(in, name, sizeof(name));
@@ -597,7 +597,7 @@ static void client_send_hello(void) {
 	buffer_type out = {0};
 	put_u8(&out, PKT_HELLO);
 	put_u32(&out, PROTOCOL_MAGIC);
-	put_u8(&out, PROTOCOL_VERSION);
+	put_u8(&out, NET_PROTOCOL_VERSION);
 	put_u32(&out, my_levels->crc);
 	put_u8(&out, net_config.spectate);
 	put_text(&out, net_config.player_name);
@@ -812,7 +812,10 @@ bool net_update(void) {
 				break;
 		}
 	}
-	if (is_host) host_drop_silent_peers();
+	if (is_host) {
+		host_drop_silent_peers();
+		net_lobby_announce(host);
+	}
 
 	bool changed = status_changed;
 	status_changed = false;
@@ -821,6 +824,7 @@ bool net_update(void) {
 
 void net_shutdown(void) {
 	if (host == NULL) return;
+	if (net_config.mode == NET_MODE_HOST) net_lobby_stop_announcing(host);
 	for (size_t i = 0; i < host->peerCount; ++i) {
 		if (host->peers[i].state != ENET_PEER_STATE_DISCONNECTED) enet_peer_disconnect_now(&host->peers[i], REASON_NONE);
 	}
@@ -828,6 +832,48 @@ void net_shutdown(void) {
 	host = NULL;
 	server_peer = NULL;
 	enet_deinitialize();
+}
+
+void net_leave_room(void) {
+	net_shutdown();
+	my_id = -1;
+	memset(players, 0, sizeof(players));
+	memset(&race, 0, sizeof(race));
+	memset(&host_levels, 0, sizeof(host_levels));
+	place_count = event_count = 0;
+	events_sent = 0;
+	has_snapshot = false;
+	game_mode = NET_GAME_RACE;
+	server_kind = SERVER_PLAYS;
+	status[0] = '\0';
+	status_changed = true;
+}
+
+bool net_host_is_dedicated(void) {
+	return server_kind != SERVER_PLAYS;
+}
+
+bool net_is_connecting(void) {
+	return host != NULL && server_peer != NULL && my_id < 0;
+}
+
+void net_get_room_info(net_room_info_type* info) {
+	memset(info, 0, sizeof(*info));
+	info->version = NET_PROTOCOL_VERSION;
+	info->mode = (uint8_t)game_mode;
+	info->source = net_config.from_nukemnet ? NET_SOURCE_NUKEMNET : net_config.dedicated ? NET_SOURCE_DEDICATED : NET_SOURCE_GAME;
+	info->players = (uint8_t)net_count_players();
+	info->max_players = (uint8_t)net_get_max_players();
+	info->spectators = (uint8_t)net_count_spectators();
+	info->max_spectators = (uint8_t)max_spectators;
+	info->playing = race.active;
+	info->levels_crc = my_levels->crc;
+	net_rooms_copy_text(info->name, sizeof(info->name), room_name);
+	const char* file = net_config.levelset_path;
+	for (const char* c = file; *c != '\0'; ++c) {
+		if (*c == '/' || *c == '\\') file = c + 1; // only the name: the folders are private
+	}
+	net_rooms_copy_text(info->levels, sizeof(info->levels), file);
 }
 
 int net_get_my_id(void) {

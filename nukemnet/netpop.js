@@ -60,7 +60,7 @@ module.exports = function () {
                 host: {order: -100, modeSupport: multi, type: 'static', for: 'host-only-private',
                     value: c => ['-room', String(c.GameRoom.ChanName || 'NukemNet').replace(/^#/, ''),
                                  '-host', String(c.GameRoom.MyPort),
-                                 '-mode', mode]},
+                                 '-mode', mode, '-nukemnet']},
 
                 connect: {order: -100, modeSupport: multi, type: 'static', for: 'client-only-private',
                     value: c => ['-connect', `${c.GameRoom.DestIp}:${c.GameRoom.DestPort}`]},
@@ -74,6 +74,10 @@ module.exports = function () {
                     description: 'Dedicated server: opens a window that follows the players, for streaming', value: ['-video', '1'], ...onlyDedicated},
                 audio: {order: -87, modeSupport: multi, type: 'boolean', for: 'host-only-shared', label: 'Server Audio',
                     description: 'Dedicated server: with sound, for streaming', value: ['-audio', '1'], ...onlyDedicated},
+
+                public: {order: 29, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Public Room', optional: true,
+                    description: 'The room also appears in NetPoP\'s own room list (F2 in the game). Default: on',
+                    value: c => ['-public', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},
 
                 // The host's choice. Those left empty use NetPoP's default value.
                 allowspec: {order: 30, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Allow Spectators', optional: true,

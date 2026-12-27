@@ -10,6 +10,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 #include "net_cli.h"
 
+#define NET_PROTOCOL_VERSION 8 // must change when the messages do
 #define NET_MAX_PLAYERS 13 // seats in a room: 8 players, 4 spectators and the dedicated server
 #define NET_MAX_PLAYING 8
 #define NET_MAX_COOP_PLAYERS 4
@@ -99,6 +100,16 @@ bool net_update(void);
 // Tells the others that we are leaving and closes the network. Safe to call when there is no network.
 void net_shutdown(void);
 
+// Like net_shutdown(), and forgets everything about the room, so that net_start() can be used again.
+void net_leave_room(void);
+
+// Client: returns true while there is still no answer from the host.
+bool net_is_connecting(void);
+
+// Host: what others can see in the room list.
+struct net_room_info_type;
+void net_get_room_info(struct net_room_info_type* info);
+
 // This player's number (0 = host), or -1 if not in a room.
 int net_get_my_id(void);
 
@@ -116,6 +127,9 @@ const char* net_get_player_name(int id);
 
 // Returns true if there is another player with that number, even if we don't know where they are.
 bool net_player_exists(int id);
+
+// Returns true if player 0 is a dedicated server.
+bool net_host_is_dedicated(void);
 
 // Spectators are in the room, but not in the level. They can be the local player too.
 bool net_is_spectator(int id);

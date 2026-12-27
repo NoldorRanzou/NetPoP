@@ -22,6 +22,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "net/net_game.h"
 #include "net/net_coop.h"
 #include "net/net_spec.h"
+#include "net/net_browser.h"
 #include <setjmp.h>
 #define _USE_MATH_DEFINES
 #include <math.h>
@@ -557,6 +558,7 @@ int process_key() {
 	if (key == key_esc) key = SDL_SCANCODE_ESCAPE; else
 	/*nothing*/;
 
+	if (start_level < 0 && net_browser_key(key)) return 0; // NetPoP
 	if (start_level < 0 && (key || control_shift) && !net_game_may_start()) return 0; // NetPoP
 	if (start_level < 0) {
 		if (key || control_shift) {
@@ -1971,6 +1973,7 @@ const rect_type rect_titles = {106,24,195,296};
 
 // seg000:17E6
 void show_title() {
+	net_browser_title_started(); // NetPoP
 	load_opt_sounds(sound_50_story_2_princess, sound_55_story_1_absence); // main theme, story, princess door
 	dont_reset_time = 0;
 	if(offscreen_surface) free_surface(offscreen_surface); // missing in original
@@ -2459,7 +2462,7 @@ const char* splash_text_2 =
 		"Press any key to continue...";
 
 void show_splash() {
-	if (!enable_info_screen || start_level >= 0 || net_game_is_online()) return; // NetPoP: this screen would block the race start
+	if (!enable_info_screen || start_level >= 0 || net_game_skips_info()) return; // NetPoP: this screen would block the race start
 	current_target_surface = onscreen_surface_;
 	draw_rect(&screen_rect, color_0_black);
 	show_text_with_color(&splash_text_1_rect, halign_center, valign_middle, splash_text_1, color_15_brightwhite);
