@@ -21,6 +21,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "common.h"
 #include "net/net_game.h"
 #include "net/net_dm.h"
+#include "net/net_spec.h"
 
 // data:27E0
 add_table_type ptr_add_table = add_backtable;
@@ -1658,11 +1659,14 @@ int load_obj_from_objtable(int index) {
 
 // seg008:228A
 void draw_people() {
-	check_mirror();
-	draw_kid();
+	if (!net_spec_active()) { // NetPoP
+		check_mirror();
+		draw_kid();
+	}
 	draw_guard();
 	net_game_draw_players(); // NetPoP
 	reset_obj_clip();
+	if (!net_spec_active()) // NetPoP
 	draw_hp();
 }
 

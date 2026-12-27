@@ -7,6 +7,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_coop.h"
 #include "net_dm.h"
 #include "net_game.h"
+#include "net_spec.h"
 
 // Durations in frames: the game runs at 12 frames per second.
 #define SECONDS(n) ((n) * 12)
@@ -136,9 +137,9 @@ static void spawn(bool full_health) {
 	dead_frames = 0;
 	if (full_health) {
 		hitp_max = hitp_curr = (word)rules.health;
-		hitp_delta = 0;
-		draw_my_hp();
 	}
+	hitp_delta = 0;
+	draw_my_hp();
 	erase_bottom_text(1);
 }
 
@@ -163,8 +164,12 @@ static void host_end_match(int who) {
 	end_match(who);
 }
 
-static bool is_playing(int id) {
+static bool is_in_room(int id) {
 	return id == net_get_my_id() || net_player_exists(id);
+}
+
+static bool is_playing(int id) {
+	return is_in_room(id) && !net_is_spectator(id);
 }
 
 static void host_time_is_up(void) {
@@ -187,7 +192,7 @@ static void apply_death(int victim, int killer) {
 	char text[48];
 	char victim_name[11];
 	net_game_copy_name(victim_name, sizeof(victim_name), net_game_get_name(victim));
-	if (killer < NET_MAX_PLAYERS && killer != victim && is_playing(killer)) {
+	if (killer < NET_MAX_PLAYERS && killer != victim && is_in_room(killer)) {
 		++scores[killer];
 		snprintf(text, sizeof(text), " KILLED %s", victim_name);
 		net_game_show_message(net_game_get_name(killer), text);
@@ -297,7 +302,7 @@ static void send_my_strike(void) {
 }
 
 static bool can_be_hit(void) {
-	if (match_over || Kid.alive >= 0 || hitp_curr == 0 || Kid.room != drawn_room || must_spawn) return false;
+	if (net_spec_active() || match_over || Kid.alive >= 0 || hitp_curr == 0 || Kid.room != drawn_room || must_spawn) return false;
 	switch (Kid.action) {
 		case actions_2_hang_climb:
 		case actions_3_in_midair:
@@ -386,7 +391,7 @@ void net_dm_apply_event(const net_event_type* event) {
 			apply_death(event->player, data[0]);
 			break;
 		case EV_INVERT:
-			if (Kid.alive >= 0 || match_over) return;
+			if (Kid.alive >= 0 || match_over || net_spec_active()) return;
 			invert = INVERT_FRAMES;
 			net_game_show_message(net_game_get_name(event->player), " TURNED YOU UPSIDE DOWN");
 			break;
@@ -475,7 +480,7 @@ int net_dm_get_kid_look(void) {
 }
 
 int net_dm_get_player_look(const net_state_type* state) {
-	return net_dm_active() ? get_look(state->effects, state->sword, false) : 0;
+	return net_dm_active() ? get_look(state->effects, state->sword, net_spec_active()) : 0;
 }
 
 bool net_dm_shows_scores(void) {
@@ -560,15 +565,43 @@ void net_dm_set_paused(bool paused) {
 	}
 }
 
+void net_dm_leave(void) {
+	bool is_dead = Kid.alive >= 0 || hitp_curr == 0;
+	if ((is_dead && dead_frames == 0) || (!is_dead && attacked_frames > 0)) {
+		report_my_death(); // watching is not a way to escape
+		is_dead = true;
+	}
+	died_while_away = is_dead;
+	clear_effects();
+	net_coop_forget_guard();
+	opponent = -1;
+}
+
+void net_dm_come_back(void) {
+	must_spawn = true;
+}
+
 bool net_dm_take_restart(void) {
 	bool result = restart_wanted;
 	restart_wanted = false;
 	return result;
 }
 
+// What goes on even if the local player is only watching.
+static void keep_match(void) {
+	sync_clock();
+	if (net_get_my_id() != 0) return;
+	host_restore_tiles();
+	if (match_over && ++match_over_frames == MATCH_OVER_FRAMES) restart_wanted = true;
+}
+
 void net_dm_tick(void) {
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
-		if (!is_playing(id)) scores[id] = 0;
+		if (!is_in_room(id)) scores[id] = 0;
+	}
+	if (net_spec_active()) {
+		keep_match();
+		return;
 	}
 	if (next_level != current_level) { // there is nowhere to go through the exit
 		next_level = current_level;
@@ -601,11 +634,7 @@ void net_dm_tick(void) {
 
 	send_my_strike();
 	choose_opponent();
-	sync_clock();
-	if (net_get_my_id() == 0) {
-		host_restore_tiles();
-		if (match_over && ++match_over_frames == MATCH_OVER_FRAMES) restart_wanted = true;
-	}
+	keep_match();
 }
 
 // Draws the scoreboard. Called by draw_overlay(), with overlay_surface as the target.

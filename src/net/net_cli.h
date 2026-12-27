@@ -53,6 +53,7 @@ typedef struct net_config_type {
 	char player_name[NET_NAME_SIZE];
 	char room_name[NET_ROOM_SIZE];
 	char levelset_path[NET_PATH_SIZE]; // empty = original levels
+	bool spectate; // -spectate: start watching instead of playing
 	// Only the host's choices count:
 	net_game_mode_type game_mode; // -mode
 	net_match_type match;

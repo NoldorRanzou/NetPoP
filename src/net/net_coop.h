@@ -21,6 +21,7 @@ void net_coop_level_loaded(void);
 // Called once per frame, before and after sending the state of the local player.
 void net_coop_tick(void);
 void net_coop_fill_state(net_state_type* state);
+void net_coop_fill_guard(net_state_type* state); // also used in a race, for the spectators
 void net_coop_after_send(void);
 
 // Called when the local player reaches the end of the game.
@@ -71,6 +72,15 @@ void net_coop_guard_was_parried(void);
 
 // If the local player has hit a remote guard, sends the hit and returns true.
 bool net_coop_send_guard_hit(void);
+
+// ---- Used by net_spec.c ----
+
+// The local player leaves the level to watch, or comes back to it.
+void net_coop_leave_level(void);
+void net_coop_come_back(bool heal);
+// Shows the guard of the room, simulated by that player. -1 = by any of the players there.
+void net_coop_watch_guard(int player);
+void net_coop_forget_guard(void);
 
 // ---- Used by net_dm.c ----
 

@@ -51,6 +51,11 @@ module.exports = function () {
                 name: {order: -150, modeSupport: multi, type: 'static', for: 'private',
                     value: c => ['-name', String(c.MyName || 'Player')]},
 
+                // Each player decides in the room's left panel
+                spectate: {order: -130, modeSupport: multi, type: 'boolean', for: 'participant', label: 'Spectator',
+                    description: 'Join to watch. In the game: F8 to play, left and right arrows to see another player',
+                    value: ['-spectate']},
+
                 host: {order: -100, modeSupport: multi, type: 'static', for: 'host-only-private',
                     value: c => ['-room', String(c.GameRoom.ChanName || 'NukemNet').replace(/^#/, ''),
                                  '-host', String(c.GameRoom.MyPort),
@@ -77,7 +82,7 @@ module.exports = function () {
         get: [],
         executables: {
             netpop: makeExec('NetPoP - Race (up to 8)', 8, 'race'),
-            netpopcoop: makeExec('NetPoP - Co-op campaign (2 to 4)', 4, 'coop'),
+            netpopcoop: makeExec('NetPoP - Co-op campaign (4 players + spectators)', 8, 'coop'),
             netpopdm: makeExec('NetPoP - Deathmatch (2 to 8)', 8, 'deathmatch'),
         },
     };

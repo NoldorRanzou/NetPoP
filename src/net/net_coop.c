@@ -6,6 +6,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_coop.h"
 #include "net_dm.h"
 #include "net_game.h"
+#include "net_spec.h"
 
 #define RESPAWN_FRAMES 36       // 3 seconds
 #define SNAPSHOT_FRAMES 36      // the host sends the whole level this often
@@ -69,6 +70,8 @@ bool net_coop_teammate_in_room(int room) {
 
 void net_coop_send(int type, int size, const byte* data) {
 	if (!net_coop_active() || quiet_count > 0) return;
+	// A spectator does nothing to the level. But if it is the host's, its potions and floors still come back.
+	if (net_spec_active() && type < NET_DM_FIRST_EVENT && !(type == EV_TILE && net_get_my_id() == 0)) return;
 	net_event_type event = {.level = (byte)current_level, .type = (byte)type};
 	if (size > 0) memcpy(event.data, data, size);
 	net_send_event(&event);
@@ -213,6 +216,7 @@ static void follow_remote_guard(int id, const net_state_type* state) {
 
 bool net_coop_enter_room(void) {
 	guard_is_remote = false;
+	if (net_spec_active()) return true;
 	if (!net_coop_active()) return false;
 	if (net_is_deathmatch()) return true;
 	net_state_type state;
@@ -263,6 +267,29 @@ static void sync_guard(void) {
 	} else {
 		justblocked = 0;
 		guard_refrac = 0;
+	}
+}
+
+void net_coop_forget_guard(void) {
+	guard_is_remote = false;
+	if (Guard.direction != dir_56_none) net_coop_remove_guard();
+}
+
+void net_coop_watch_guard(int player) {
+	net_state_type state;
+	net_guard_type guard;
+	if (net_is_deathmatch()) return;
+	if (player < 0) {
+		player = find_guard_player(&state);
+	} else if (!get_teammate(player, &state) || state.room != drawn_room || !state.has_guard) {
+		player = -1;
+	}
+	if (player < 0) {
+		net_coop_forget_guard();
+	} else if (!guard_is_remote || player != guard_player || Guard.direction == dir_56_none) {
+		follow_remote_guard(player, &state);
+	} else if (net_take_guard(player, &guard)) {
+		net_coop_show_guard(&guard, false);
 	}
 }
 
@@ -517,6 +544,25 @@ static void go_to_teammate(void) {
 		draw_kid_hp(hitp_curr, hitp_max);
 		erase_bottom_text(1);
 	}
+}
+
+void net_coop_leave_level(void) {
+	Kid.room = 0; // net_coop_leave_room() looks at the destination
+	if (!net_coop_leave_room()) leave_guard();
+	want_teammate = false;
+	dead_frames = 0;
+}
+
+void net_coop_come_back(bool heal) {
+	net_coop_place_type place;
+	if (!find_teammate_place(&place)) {
+		respawn();
+		return;
+	}
+	put_kid_at(&place);
+	if (heal || hitp_curr == 0) hitp_curr = hitp_max;
+	hitp_delta = 0;
+	draw_kid_hp(hitp_curr, hitp_max);
 }
 
 // ---- Receiving ----
@@ -796,6 +842,11 @@ void net_coop_tick(void) {
 		net_dm_tick();
 		return;
 	}
+	if (net_spec_active()) {
+		remember_safe_places();
+		want_teammate = false;
+		return;
+	}
 	sync_guard();
 	remember_safe_places();
 	if (Kid.alive >= 0) {
@@ -824,6 +875,10 @@ void net_coop_fill_state(net_state_type* state) {
 		net_dm_fill_state(state);
 		return;
 	}
+	net_coop_fill_guard(state);
+}
+
+void net_coop_fill_guard(net_state_type* state) {
 	state->has_guard = simulates_guard_of(Kid.room == 0 ? drawn_room : Kid.room);
 	if (!state->has_guard) return;
 	state->guard = (net_guard_type){

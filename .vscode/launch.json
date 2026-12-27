@@ -69,6 +69,19 @@
             ],
             "MIMode": "gdb",
             "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe"
+        },
+        {
+            "name": "Watch the room on this PC (spectator)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/NetPoP.exe",
+            "args": ["-connect", "127.0.0.1:27015", "-name", "Spectator", "-spectate"],
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                { "name": "PATH", "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}" }
+            ],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe"
         }
     ]
 }

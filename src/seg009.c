@@ -21,6 +21,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "common.h"
 #include "net/net_game.h"
 #include "net/net_dm.h"
+#include "net/net_spec.h"
 #include <time.h>
 #include <errno.h>
 
@@ -2693,6 +2694,7 @@ void draw_overlay(void) {
 	if (is_paused && is_menu_shown) overlay = 2;
 #endif
 	if (overlay != 2 && net_dm_shows_scores()) overlay = 4; // NetPoP
+	if (overlay == 0 && net_spec_shows_label()) overlay = 5; // NetPoP
 	if (overlay != 0) {
 		is_overlay_displayed = true;
 		surface_type* saved_target_surface = current_target_surface;
@@ -2756,6 +2758,8 @@ void draw_overlay(void) {
 #endif
 		} else if (overlay == 4) { // NetPoP
 			net_dm_draw_scores(&drawn_rect);
+		} else if (overlay == 5) { // NetPoP
+			net_spec_draw_label(&drawn_rect);
 		} else {
 			drawn_rect = screen_rect; // We'll blit the whole contents of overlay_surface to the merged_surface.
 		}

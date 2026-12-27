@@ -40,6 +40,8 @@ typedef struct net_levels_type {
 	uint8_t data[NET_LEVEL_COUNT][NET_LEVEL_SIZE];
 } net_levels_type;
 
+#define NET_ROOM_TILES 30
+
 // What we need to know about a player to draw them.
 typedef struct net_state_type {
 	uint8_t level, room, x, y, frame, action, sword;
@@ -50,6 +52,8 @@ typedef struct net_state_type {
 	uint8_t tick; // changes in every game frame
 	bool has_guard; // this player simulates the guard of the room
 	net_guard_type guard;
+	bool has_view; // race: the tiles of the room, for the spectators
+	uint8_t view_fg[NET_ROOM_TILES], view_bg[NET_ROOM_TILES];
 } net_state_type;
 
 // Something a player did to the shared level (co-op and deathmatch). net_coop.c and net_dm.c define the types.
@@ -100,7 +104,7 @@ int net_get_my_id(void);
 // Sends the local player's position. Called once per game frame.
 void net_send_state(const net_state_type* state);
 
-// Returns false if that player doesn't exist, is away or hasn't sent a position for a while.
+// Returns false if that player doesn't exist, is a spectator, is away or hasn't sent a position for a while.
 bool net_get_player(int id, net_state_type* state);
 
 // Oldest guard position of that player that was not used yet. Returns false if there is none.
@@ -111,6 +115,12 @@ const char* net_get_player_name(int id);
 
 // Returns true if there is another player with that number, even if we don't know where they are.
 bool net_player_exists(int id);
+
+// Spectators are in the room, but not in the level. They can be the local player too.
+bool net_is_spectator(int id);
+bool net_has_spectators(void);
+// The local player starts or stops watching.
+void net_set_spectator(bool spectator);
 
 // Returns true if all players share the same level: co-op and deathmatch.
 bool net_shares_level(void);

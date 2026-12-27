@@ -21,6 +21,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "common.h"
 #include "net/net_game.h"
 #include "net/net_coop.h"
+#include "net/net_spec.h"
 #include <setjmp.h>
 #define _USE_MATH_DEFINES
 #include <math.h>
@@ -595,6 +596,7 @@ int process_key() {
 	else if (replaying) key_press_while_replaying(&key);
 #endif
 	if (key == 0) return 0;
+	if (net_spec_key(key)) return 1; // NetPoP
 	if (is_keyboard_mode) clear_kbd_buf();
 
 	switch(key) {
@@ -876,6 +878,13 @@ void play_frame() {
 	do_mobs();
 	net_coop_quiet(false);
 	process_trobs();
+	if (net_spec_active()) { // NetPoP: there is no Prince to move
+		do_paused(); // reads the keyboard, too
+		if (is_restart_level) return;
+		show_time();
+		if (current_level < 13 && rem_min == 0) expired();
+		return;
+	}
 	check_skel();
 	check_can_guard_see_kid();
 	// if level is restarted, return immediately
@@ -1272,7 +1281,8 @@ void check_the_end() {
 	if (next_room != 0 && next_room != drawn_room) {
 		drawn_room = next_room;
 		load_room_links();
-		if (current_level == /*14*/ custom->win_level && drawn_room == /*5*/ custom->win_room) {
+		if (current_level == /*14*/ custom->win_level && drawn_room == /*5*/ custom->win_room &&
+				!net_spec_active()) { // NetPoP: a spectator hasn't finished the game
 #ifdef USE_REPLAY
 			if (recording) stop_recording();
 			if (replaying) end_replay();

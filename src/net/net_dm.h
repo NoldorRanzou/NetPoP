@@ -35,6 +35,11 @@ void net_dm_fill_state(net_state_type* state);
 void net_dm_get_status(net_dm_status_type* status);
 void net_dm_set_status(const net_dm_status_type* status);
 
+// ---- Called by net_spec.c ----
+
+void net_dm_leave(void); // the local player is going to watch
+void net_dm_come_back(void);
+
 // ---- Called by net_game.c ----
 void net_dm_set_paused(bool paused);
 bool net_dm_take_restart(void); // host: returns true once when a new match must start

@@ -126,6 +126,11 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 			continue;
 		}
 
+		if (strcmp(option, "-spectate") == 0) {
+			net_config.spectate = true;
+			continue;
+		}
+
 		bool is_connect = strcmp(option, "-connect") == 0;
 		bool is_name = strcmp(option, "-name") == 0;
 		bool is_room = strcmp(option, "-room") == 0;
@@ -194,6 +199,10 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 
 	if (want_host && want_connect) {
 		snprintf(error, error_size, "Use either -host or -connect, not both.");
+		return false;
+	}
+	if (net_config.spectate && !want_host && !want_connect) {
+		snprintf(error, error_size, "-spectate needs -connect or -host.");
 		return false;
 	}
 	if (want_host) net_config.mode = NET_MODE_HOST;

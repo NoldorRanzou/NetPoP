@@ -8,6 +8,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_coop.h"
 #include "net_dm.h"
 #include "net_game.h"
+#include "net_spec.h"
 
 #define FIRST_LEVEL_RESOURCE 2000
 #define LEVEL_RESOURCE_COUNT NET_LEVEL_COUNT
@@ -134,7 +135,7 @@ static bool is_stopped = false; // this game or another one is paused
 
 void net_game_update(void) {
 	// While the game is stopped, show the others that we are still here.
-	if (is_stopped && net_coop_active() && SDL_GetTicks() - last_state_time > 400) {
+	if (is_stopped && net_coop_active() && !net_spec_active() && SDL_GetTicks() - last_state_time > 400) {
 		last_state_time = SDL_GetTicks();
 		net_send_state(&last_state);
 	}
@@ -187,6 +188,7 @@ bool net_game_may_start(void) {
 }
 
 void net_game_new_game(int level) {
+	net_spec_new_game(level);
 	if (net_config.mode == NET_MODE_HOST && level > 0 && !demo_mode) {
 		if (net_config.game_mode == NET_GAME_DEATHMATCH) {
 			// Negative minutes: the clock counts the time that has passed, without a limit.
@@ -208,6 +210,7 @@ void net_game_new_game(int level) {
 }
 
 void net_game_level_finished(int level) {
+	if (net_spec_active() || net_spec_is_jumping()) return;
 	if (net_config.mode == NET_MODE_OFF || level == 0) return; // level 0 is the demo
 	if (net_shares_level()) {
 		if (level == NET_GAME_END && !net_is_deathmatch()) net_coop_game_finished();
@@ -282,7 +285,14 @@ void net_game_tick(void) {
 	if (net_config.mode == NET_MODE_OFF || current_level == 0) return;
 	static byte tick = 0;
 	bool coop = net_coop_active();
+	net_spec_tick();
 	if (coop) net_coop_tick();
+	if (net_spec_active()) {
+		net_spec_after_tick();
+		if (coop) net_coop_after_send();
+		show_next_place();
+		return;
+	}
 	net_state_type state = {
 		.level = (uint8_t)current_level,
 		.room = Kid.room,
@@ -299,7 +309,14 @@ void net_game_tick(void) {
 		.max_hp = (uint8_t)MIN(hitp_max, 20),
 		.tick = ++tick,
 	};
-	if (coop) net_coop_fill_state(&state);
+	if (coop) {
+		net_coop_fill_state(&state);
+	} else if (net_has_spectators() && Kid.room >= 1 && Kid.room <= ROOMCOUNT) {
+		net_coop_fill_guard(&state);
+		state.has_view = true;
+		memcpy(state.view_fg, &level.fg[(Kid.room - 1) * NET_ROOM_TILES], NET_ROOM_TILES);
+		memcpy(state.view_bg, &level.bg[(Kid.room - 1) * NET_ROOM_TILES], NET_ROOM_TILES);
+	}
 	last_state = state;
 	last_state_time = SDL_GetTicks();
 	net_send_state(&state);
@@ -323,7 +340,7 @@ bool net_game_block_quicksave(void) {
 
 void net_game_set_paused(bool paused) {
 	if (net_config.mode == NET_MODE_OFF) return;
-	if (net_dm_active() && paused != is_stopped) {
+	if (net_dm_active() && !net_spec_active() && paused != is_stopped) {
 		net_dm_set_paused(paused);
 		if (paused) { // the others stop seeing us at once
 			last_state.effects |= NET_EFFECT_AWAY;
