@@ -130,11 +130,14 @@ void net_lobby_announce(ENetHost* host) {
 	}
 	if (!has_master()) return;
 	enet_uint32 now = enet_time_get();
+	// The name of the server may have got a new address.
+	if (announcer.has_address && announcer.unanswered >= 6 && now - announcer.resolve_time >= RESOLVE_AGAIN_MS && !net_get_race(NULL)) announcer.has_address = false;
 	if (!announcer.has_address) {
 		// Looking for it can stop the game for a moment: don't do it again in the middle of a match.
 		if (announcer.resolve_time != 0 && (now - announcer.resolve_time < RESOLVE_AGAIN_MS || net_get_race(NULL))) return;
 		announcer.has_address = find_master(&announcer.address);
 		announcer.resolve_time = enet_time_get() | 1;
+		announcer.unanswered = 0;
 		if (!announcer.has_address) {
 			say(SAID_NO_ANSWER, "Address not found");
 			return;

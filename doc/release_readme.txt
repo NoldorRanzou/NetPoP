@@ -23,16 +23,18 @@ C  create a room                ENTER  play in the selected room
 A  type the address of a room   W  watch the selected room
 R  refresh the list             ESC  back
 
-Rooms on your local network appear by themselves.
+Rooms from the Internet and from your local network appear by themselves.
+The list of the Internet comes from the server bdbros.ddns.net. The rooms you create
+appear there too, with the address of your connection. To avoid it, use -public 0.
 
-To see rooms from the Internet, the game needs the address of the master server.
-If you have been given one, write it in the file netpop.cfg, next to NetPoP.exe.
-You can create it with Notepad. It only needs this line, with the right address:
+You can also press A and type the address of whoever created the room,
+for example 203.0.113.9:27015.
+
+To use another server for the list, or none, write one of these lines in the file
+netpop.cfg, next to NetPoP.exe. You can create it with Notepad:
 
     master = 203.0.113.5:27100
-
-Without a master server, press A and type the address of whoever created the room,
-for example 203.0.113.9:27015.
+    master = off
 
 To create a room that people can enter from the Internet, your router must send
 UDP port 27015 to your PC ("port forwarding").
@@ -84,7 +86,7 @@ They are written after the name of the program, in a command window or a shortcu
 -team red|blue|auto       your team
 -spectate                 enter to watch
 -rooms                    open the list of rooms at the start
--master <address:port>    master server, or "off"
+-master <address:port>    another server for the list of rooms, or "off"
 
 For whoever creates the room:
 -room <name>              name of the room

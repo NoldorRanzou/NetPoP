@@ -9,6 +9,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include <stdint.h>
 
 #define NET_DEFAULT_PORT 27015
+#define NET_DEFAULT_MASTER "bdbros.ddns.net" // the list of rooms. Its port is NET_MASTER_PORT
 #define NET_NAME_SIZE 32      // including the terminating zero
 #define NET_ROOM_SIZE 48      // including the terminating zero
 #define NET_HOSTNAME_SIZE 128 // including the terminating zero

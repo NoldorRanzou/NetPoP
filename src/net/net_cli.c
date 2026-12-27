@@ -13,6 +13,7 @@ net_config_type net_config = {
 	.port = NET_DEFAULT_PORT,
 	.player_name = "Player",
 	.room_name = "NetPoP room",
+	.master = NET_DEFAULT_MASTER,
 	.min_players = 1,
 	.is_public = 1,
 	.allow_spectators = 1,
@@ -149,10 +150,11 @@ bool net_config_save(const char* path) {
 	fprintf(file, "# NetPoP settings\n");
 	fprintf(file, "# name: what the other players see\n");
 	fprintf(file, "# team: red, blue or auto, for deathmatch with teams\n");
-	fprintf(file, "# master: address of the server with the list of rooms, for example 203.0.113.5:27100\n");
+	fprintf(file, "# master: another server with the list of rooms, for example 203.0.113.5:27100, or off\n");
 	fprintf(file, "name = %s\n", net_config.player_name);
 	fprintf(file, "team = %s\n", team_names[net_config.team]);
-	fprintf(file, "%smaster = %s\n", net_config.master[0] != '\0' ? "" : "# ", net_config.master);
+	// The usual one is not saved: it may change in another version.
+	fprintf(file, "%smaster = %s\n", strcmp(net_config.master, NET_DEFAULT_MASTER) != 0 ? "" : "# ", net_config.master);
 	return fclose(file) == 0;
 }
 
