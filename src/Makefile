@@ -3,17 +3,22 @@
 CC = gcc
 RM = rm -f
 
-HFILES = common.h config.h data.h proto.h types.h
-OBJ = main.o data.o seg000.o seg001.o seg002.o seg003.o seg004.o seg005.o seg006.o seg007.o seg008.o seg009.o seqtbl.o replay.o options.o lighting.o screenshot.o menu.o midi.o opl3.o stb_vorbis.o
-BIN = ../prince
+HFILES = common.h config.h data.h proto.h types.h net/net.h net/net_cli.h net/net_game.h
+OBJ = main.o data.o seg000.o seg001.o seg002.o seg003.o seg004.o seg005.o seg006.o seg007.o seg008.o seg009.o seqtbl.o replay.o options.o lighting.o screenshot.o menu.o midi.o opl3.o stb_vorbis.o net/net.o net/net_cli.o net/net_game.o
+BIN = ../NetPoP
 
 OS      := $(shell uname)
 
 CPPFLAGS += -Wall -D_GNU_SOURCE=1
 CFLAGS += -std=c99 -O2
 
-LIBS := $(shell pkg-config --libs sdl2 SDL2_image)
-CFLAGS += $(shell pkg-config --cflags sdl2 SDL2_image)
+LIBS := $(shell pkg-config --libs sdl2 SDL2_image libenet)
+CFLAGS += $(shell pkg-config --cflags sdl2 SDL2_image libenet)
+
+# On Windows, ENet needs the system networking libraries.
+ifneq ($(findstring _NT,$(OS)),)
+LIBS += -lws2_32 -lwinmm
+endif
 
 ifeq ($(OS),Darwin)
 CPPFLAGS += -D_THREAD_SAFE -DOSX
@@ -34,7 +39,7 @@ $(BIN): $(OBJ)
 	$(CC) $(LDFLAGS) $(OBJ) -o $@ $(LIBS) -lm
 
 %.o: %.c $(HFILES)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -c $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS) -c $< -o $@
 
 .PHONY: all clean
 

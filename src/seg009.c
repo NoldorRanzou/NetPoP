@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_game.h"
 #include <time.h>
 #include <errno.h>
 
@@ -3430,6 +3431,7 @@ void process_events() {
 	// Much like the x86 HLT instruction.
 	// (We still want to process all events in the queue. For instance, there might be
 	// simultaneous SDL2 KEYDOWN and TEXTINPUT events.)
+	net_game_update(); // NetPoP
 	SDL_Event event;
 	while (SDL_PollEvent(&event) == 1) { // while there are still events to be processed
 		switch (event.type) {

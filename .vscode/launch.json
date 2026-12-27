@@ -1,0 +1,46 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Compilar y jugar",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/NetPoP.exe",
+            "args": [],
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                { "name": "PATH", "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}" }
+            ],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe",
+            "preLaunchTask": "Compilar juego"
+        },
+        {
+            "name": "Crear sala (anfitrion)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/NetPoP.exe",
+            "args": ["-host", "27015", "-name", "Anfitrion", "-room", "Mi sala"],
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                { "name": "PATH", "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}" }
+            ],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe",
+            "preLaunchTask": "Compilar juego"
+        },
+        {
+            "name": "Unirse a la sala de este PC",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/NetPoP.exe",
+            "args": ["-connect", "127.0.0.1:27015", "-name", "Invitado"],
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                { "name": "PATH", "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}" }
+            ],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe"
+        }
+    ]
+}

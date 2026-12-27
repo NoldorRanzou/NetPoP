@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_game.h"
 #include <setjmp.h>
 #define _USE_MATH_DEFINES
 #include <math.h>
@@ -92,6 +93,7 @@ void pop_main() {
 	init_copyprot_dialog();
 
 	load_mod_options();
+	net_game_start(); // NetPoP
 
 	// CusPop option
 	is_blind_mode = custom->start_in_blind_mode;
@@ -1151,7 +1153,9 @@ void load_lev_spr(int level) {
 // seg000:0E6C
 void load_level() {
 	dat_type* dathandle = open_dat("LEVELS.DAT", 0);
+	dat_type* custom_dathandle = net_game_open_levelset(); // NetPoP
 	load_from_opendats_to_area(current_level + 2000, &level, sizeof(level), "bin");
+	if (custom_dathandle != NULL) close_dat(custom_dathandle);
 	close_dat(dathandle);
 
 	alter_mods_allrm();
