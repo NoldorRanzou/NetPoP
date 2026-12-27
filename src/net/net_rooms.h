@@ -37,7 +37,7 @@ enum { NET_SOURCE_GAME, NET_SOURCE_DEDICATED, NET_SOURCE_NUKEMNET };
 typedef struct net_room_info_type { // no gaps: it is compared with memcmp()
 	uint32_t id;      // random, to recognize a room that is found in two ways
 	uint8_t version;  // of the protocol between players
-	uint8_t mode;     // net_game_mode_type
+	uint8_t mode;     // net_game_mode_type or NET_ROOM_MODE_TEAMS
 	uint8_t source;   // NET_SOURCE_*
 	uint8_t players, max_players;
 	uint8_t spectators, max_spectators;

@@ -50,12 +50,24 @@ static const struct {
 	{"-audio",      &net_config.audio,             0,   1},
 	{"-minplayers", &net_config.min_players,       1,   8},
 	{"-public",     &net_config.is_public,         0,   1},
+	{"-teams",      &net_config.teams,             0,   1},
 };
-#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 6)
+#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 7)
 #define MATCH_NUMBER_COUNT ((int)(sizeof(match_numbers) / sizeof(match_numbers[0])))
 
 // In the order of net_potions_type.
 static const char* const potion_names[] = {"all", "original", "healing", "none"};
+// In the order of net_team_type.
+static const char* const team_names[] = {"auto", "red", "blue"};
+
+static bool parse_team(const char* text) {
+	for (int team = NET_TEAM_AUTO; team <= NET_TEAM_BLUE; ++team) {
+		if (strcmp(text, team_names[team]) != 0) continue;
+		net_config.team = team;
+		return true;
+	}
+	return false;
+}
 
 bool net_match_is_valid(const net_match_type* match) {
 	for (int i = 0; i < MATCH_RULE_COUNT; ++i) {
@@ -125,6 +137,7 @@ void net_config_load(const char* path) {
 		size_t length = strlen(value);
 		while (length > 0 && value[length - 1] == ' ') value[--length] = '\0';
 		if (strcmp(key, "name") == 0) copy_name(net_config.player_name, sizeof(net_config.player_name), value);
+		if (strcmp(key, "team") == 0) parse_team(value);
 		if (strcmp(key, "master") == 0) copy_text(net_config.master, sizeof(net_config.master), value);
 	}
 	fclose(file);
@@ -135,8 +148,10 @@ bool net_config_save(const char* path) {
 	if (file == NULL) return false;
 	fprintf(file, "# NetPoP settings\n");
 	fprintf(file, "# name: what the other players see\n");
+	fprintf(file, "# team: red, blue or auto, for deathmatch with teams\n");
 	fprintf(file, "# master: address of the server with the list of rooms, for example 203.0.113.5:27000\n");
 	fprintf(file, "name = %s\n", net_config.player_name);
+	fprintf(file, "team = %s\n", team_names[net_config.team]);
 	fprintf(file, "%smaster = %s\n", net_config.master[0] != '\0' ? "" : "# ", net_config.master);
 	return fclose(file) == 0;
 }
@@ -184,12 +199,13 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 		bool is_levelset = strcmp(option, "-levelset") == 0;
 		bool is_mode = strcmp(option, "-mode") == 0;
 		bool is_master = strcmp(option, "-master") == 0;
+		bool is_team = strcmp(option, "-team") == 0;
 		bool is_potions = strcmp(option, "-potions") == 0;
 		int number = 0;
 		while (number < MATCH_NUMBER_COUNT && strcmp(option, match_numbers[number].option) != 0) ++number;
 		bool is_number = number < MATCH_NUMBER_COUNT;
 
-		if (!is_connect && !is_name && !is_room && !is_levelset && !is_mode && !is_master && !is_potions && !is_number) {
+		if (!is_connect && !is_name && !is_room && !is_levelset && !is_mode && !is_master && !is_team && !is_potions && !is_number) {
 			argv[kept++] = argv[i]; // not ours: leave it for SDLPoP
 			continue;
 		}
@@ -207,6 +223,11 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 			copy_name(net_config.player_name, sizeof(net_config.player_name), value);
 		} else if (is_room) {
 			copy_name(net_config.room_name, sizeof(net_config.room_name), value);
+		} else if (is_team) {
+			if (!parse_team(value)) {
+				snprintf(error, error_size, "The team \"%.100s\" is not valid. Use \"red\", \"blue\" or \"auto\".", value);
+				return false;
+			}
 		} else if (is_master) {
 			ok = copy_text(net_config.master, sizeof(net_config.master), value);
 		} else if (is_mode) {
@@ -252,6 +273,10 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 		printf("[net] -video, -audio and -minplayers only work with -dedicated: ignored\n");
 		net_config.video = net_config.audio = 0;
 		net_config.min_players = 1;
+	}
+	if (net_config.teams && net_config.game_mode != NET_GAME_DEATHMATCH) {
+		printf("[net] -teams only works with -mode deathmatch: ignored\n");
+		net_config.teams = 0;
 	}
 	if (net_config.dedicated) {
 		want_host = true;

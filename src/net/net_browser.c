@@ -6,6 +6,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net.h"
 #include "net_browser.h"
 #include "net_cli.h"
+#include "net_dm.h"
 #include "net_game.h"
 #include "net_lobby.h"
 
@@ -25,7 +26,7 @@ static char typed[64];
 static char message[256] = "";
 static Uint32 close_time = 0;
 
-static const char* const mode_names[] = {"RACE", "CO-OP", "DEATHMATCH"};
+static const char* const mode_names[] = {"RACE", "CO-OP", "DEATHMATCH", "TEAM DM"}; // the last one is NET_ROOM_MODE_TEAMS
 
 // ---- Actions ----
 
@@ -154,6 +155,10 @@ static void list_key(int key) {
 		case SDL_SCANCODE_R:        net_lobby_refresh(); break;
 		case SDL_SCANCODE_C:        screen = NEW_ROOM; break;
 		case SDL_SCANCODE_N:        start_typing(EDIT_NAME, net_config.player_name); break;
+		case SDL_SCANCODE_T:
+			net_config.team = (net_config.team + 1) % (NET_TEAM_BLUE + 1);
+			if (!net_game_save_config()) snprintf(message, sizeof(message), "Could not save the team in netpop.cfg");
+			break;
 		case SDL_SCANCODE_A:        start_typing(EDIT_ADDRESS, ""); break;
 		case SDL_SCANCODE_ESCAPE:
 		case SDL_SCANCODE_F2:       close_browser(); break;
@@ -167,7 +172,7 @@ static void handle_key(int key, char letter) {
 			break;
 		case NEW_ROOM:
 			if (key == SDL_SCANCODE_UP) new_mode = MAX(new_mode - 1, NET_GAME_RACE);
-			else if (key == SDL_SCANCODE_DOWN) new_mode = MIN(new_mode + 1, NET_GAME_DEATHMATCH);
+			else if (key == SDL_SCANCODE_DOWN) new_mode = MIN(new_mode + 1, NET_ROOM_MODE_TEAMS);
 			else if (key == SDL_SCANCODE_RETURN) create_room();
 			else if (key == SDL_SCANCODE_ESCAPE) show_list("");
 			break;
@@ -182,7 +187,9 @@ static void handle_key(int key, char letter) {
 			}
 			break;
 		case IN_ROOM:
-			if (key == SDL_SCANCODE_L) {
+			if (key == SDL_SCANCODE_T) {
+				net_dm_key(SDL_SCANCODE_F7);
+			} else if (key == SDL_SCANCODE_L) {
 				net_game_leave_room();
 				show_list("");
 			} else if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_F2) {
@@ -249,7 +256,7 @@ bool net_browser_key(int key) {
 		open_browser();
 		return true;
 	}
-	return false;
+	return net_dm_key(key);
 }
 
 // ---- Drawing ----
@@ -271,9 +278,19 @@ static void draw_paragraph(int y, int height, const char* source, int color) {
 	show_text_with_color(&rect, halign_center, valign_top, text, color);
 }
 
+static int get_team_color(int team) {
+	return team == NET_TEAM_RED ? color_12_brightred : team == NET_TEAM_BLUE ? color_9_brightblue : color_7_lightgray;
+}
+
 static void draw_title_line(void) {
 	const char* text = net_game_is_online() ? net_get_status() : "F2: PLAY ONLINE";
 	draw_line(4, 316, 191, halign_center, text, color_15_brightwhite);
+	if (net_has_teams() && !net_config.dedicated) {
+		int team = net_get_team(net_get_my_id());
+		char line[48];
+		snprintf(line, sizeof(line), "YOUR TEAM: %s   F7: CHANGE", net_dm_get_team_name(team));
+		draw_line(4, 316, 180, halign_center, line, get_team_color(team));
+	}
 }
 
 static void draw_list(void) {
@@ -288,6 +305,8 @@ static void draw_list(void) {
 	draw_line(8, 200, 6, halign_left, "ROOMS", color_14_brightyellow);
 	snprintf(text, sizeof(text), "YOU ARE %s", net_config.player_name);
 	draw_line(150, 312, 6, halign_right, text, color_7_lightgray);
+	snprintf(text, sizeof(text), "T: TEAM %s", net_dm_get_team_name(net_config.team));
+	draw_line(60, 150, 6, halign_left, text, get_team_color(net_config.team));
 	draw_line(8, 150, 20, halign_left, "NAME", color_8_darkgray);
 	draw_line(156, 236, 20, halign_left, "MODE", color_8_darkgray);
 	draw_line(236, 276, 20, halign_right, "PLAY", color_8_darkgray);
@@ -303,7 +322,7 @@ static void draw_list(void) {
 			draw_rect_with_alpha(&bar, color_1_blue, 255);
 		}
 		draw_line(8, 152, y, halign_left, room->info.name, color);
-		draw_line(156, 236, y, halign_left, room->info.mode <= NET_GAME_DEATHMATCH ? mode_names[room->info.mode] : "?", color);
+		draw_line(156, 236, y, halign_left, room->info.mode <= NET_ROOM_MODE_TEAMS ? mode_names[room->info.mode] : "?", color);
 		snprintf(text, sizeof(text), "%d/%d", room->info.players, room->info.max_players);
 		draw_line(236, 276, y, halign_right, text, color);
 		if (room->ping >= 0) snprintf(text, sizeof(text), "%d", room->ping);
@@ -344,15 +363,16 @@ static void draw_new_room(void) {
 		"Up to 8 players. The first one to finish the 12 levels wins.",
 		"Up to 4 players go through the levels together.",
 		"Up to 8 players fight in an arena.",
+		"Red against blue in an arena, up to 8 players.",
 	};
 	draw_line(8, 312, 40, halign_center, "NEW ROOM", color_14_brightyellow);
-	for (int i = NET_GAME_RACE; i <= NET_GAME_DEATHMATCH; ++i) {
-		int y = 70 + i * 14;
+	for (int i = NET_GAME_RACE; i <= NET_ROOM_MODE_TEAMS; ++i) {
+		int y = 64 + i * 14;
 		if (i == new_mode) {
 			rect_type bar = {(short)(y - 2), 100, (short)(y + 10), 220};
 			draw_rect_with_alpha(&bar, color_1_blue, 255);
 		}
-		draw_line(100, 220, y, halign_center, mode_names[i], i == new_mode ? color_15_brightwhite : color_7_lightgray);
+		draw_line(100, 220, y, halign_center, i == NET_ROOM_MODE_TEAMS ? "TEAM DEATHMATCH" : mode_names[i], i == new_mode ? color_15_brightwhite : color_7_lightgray);
 	}
 	draw_paragraph(125, 24, help[new_mode], color_11_brightcyan);
 	draw_line(8, 312, 190, halign_center, "ENTER: CREATE   ESC: BACK", color_14_brightyellow);
@@ -365,11 +385,12 @@ static void draw_room_screen(void) {
 		if (id != net_get_my_id() && !net_player_exists(id)) continue;
 		char text[80];
 		const rect_type sample = {(short)(y + 1), 90, (short)(y + 7), 96};
-		net_game_draw_color_sample(&sample, id);
+		if (!net_is_spectator(id)) net_game_draw_color_sample(&sample, id);
 		snprintf(text, sizeof(text), "%s%s", net_game_get_name(id), id == 0 && net_host_is_dedicated() ? " (server)" : net_is_spectator(id) ? " (watching)" : "");
 		draw_line(102, 300, y, halign_left, text, id == net_get_my_id() ? color_15_brightwhite : color_7_lightgray);
 		y += 11;
 	}
+	if (net_has_teams()) draw_line(8, 312, 178, halign_center, "T: CHANGE YOUR TEAM", get_team_color(net_get_team(net_get_my_id())));
 	draw_line(8, 312, 190, halign_center, "ENTER: BACK TO THE TITLE   L: LEAVE THE ROOM", color_14_brightyellow);
 }
 
@@ -389,7 +410,7 @@ bool net_browser_is_shown(void) {
 
 void net_browser_draw(rect_type* drawn_rect) {
 	*drawn_rect = screen_rect;
-	if (screen == CLOSED) drawn_rect->top = 189;
+	if (screen == CLOSED) drawn_rect->top = net_has_teams() && !net_config.dedicated ? 178 : 189;
 	draw_rect_with_alpha(drawn_rect, color_0_black, screen == CLOSED ? 160 : 235);
 	switch (screen) {
 		case CLOSED:       draw_title_line(); break;

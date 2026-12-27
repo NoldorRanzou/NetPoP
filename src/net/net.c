@@ -20,9 +20,9 @@ the host answers WELCOME, or disconnects it with one of the REASON_* codes.
 enum { CHANNEL_UNRELIABLE = 0, CHANNEL_RELIABLE = 1, CHANNEL_COUNT = 2 };
 
 enum {
-	PKT_HELLO = 1,     // client -> host: magic, version, levels crc, spectator, name
-	PKT_WELCOME,       // host -> client: your number, mode, max. spectators, kind of server, room, player list
-	PKT_PLAYER_JOINED, // host -> clients: number, spectator, name
+	PKT_HELLO = 1,     // client -> host: magic, version, levels crc, spectator, team, name
+	PKT_WELCOME,       // host -> client: your number, mode, max. spectators, kind of server, teams, room, player list
+	PKT_PLAYER_JOINED, // host -> clients: number, spectator, team, name
 	PKT_PLAYER_LEFT,   // host -> clients: number
 	PKT_STATE,         // client -> host: position. Unreliable channel
 	PKT_PLAYER_STATE,  // host -> clients: number, position. Unreliable channel
@@ -34,6 +34,7 @@ enum {
 	PKT_PAUSE,         // both ways: player, paused
 	PKT_LEVEL,         // host -> client: number, contents. Only if the client has different levels
 	PKT_SPECTATOR,     // both ways: player, spectator
+	PKT_TEAM,          // client -> host: the team it wants. host -> clients: player, team
 };
 
 enum {
@@ -63,6 +64,8 @@ typedef struct player_type {
 	int guard_count;
 	bool paused;
 	bool spectator;
+	uint8_t team;   // NET_TEAM_*. 0 in rooms without teams
+	bool auto_team; // only used by the host: it may choose another one
 	uint16_t events_received; // only used by the host
 } player_type;
 
@@ -90,6 +93,7 @@ static int place_count = 0;
 
 static net_game_mode_type game_mode = NET_GAME_RACE;
 static int max_spectators = 0;
+static bool has_teams = false;
 // Player 0 of a dedicated server neither plays nor takes up a place. With video, it is a spectator that never leaves.
 static enum { SERVER_PLAYS, SERVER_HEADLESS, SERVER_WATCHES } server_kind = SERVER_PLAYS;
 static net_event_type events[512];
@@ -445,6 +449,40 @@ static bool has_room_for(bool spectator) {
 	return spectator ? net_count_spectators() < max_spectators : net_count_players() < net_get_max_players();
 }
 
+static bool is_team(int team) {
+	return team == NET_TEAM_RED || team == NET_TEAM_BLUE;
+}
+
+// The team with fewer players, without counting this one.
+static int choose_team(int except_id) {
+	int counts[NET_TEAM_BLUE + 1] = {0};
+	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
+		if (i != except_id && players[i].active && !players[i].spectator) ++counts[players[i].team];
+	}
+	return counts[NET_TEAM_BLUE] < counts[NET_TEAM_RED] ? NET_TEAM_BLUE : NET_TEAM_RED;
+}
+
+static void host_init_team(int id, int wanted) {
+	players[id].auto_team = has_teams && !is_team(wanted);
+	players[id].team = !has_teams ? 0 : (uint8_t)(is_team(wanted) ? wanted : choose_team(id));
+}
+
+static void host_change_team(int id, int team) {
+	if (!has_teams || !is_team(team) || players[id].team == team) return;
+	players[id].team = (uint8_t)team;
+	buffer_type out = {0};
+	put_u8(&out, PKT_TEAM);
+	put_u8(&out, (uint8_t)id);
+	put_u8(&out, (uint8_t)team);
+	send_to_others(&out, 0);
+	status_changed = true;
+}
+
+// The teams may be different now that this player starts to play.
+static void host_balance_team(int id) {
+	if (players[id].auto_team && !players[id].spectator) host_change_team(id, choose_team(id));
+}
+
 static void host_receive(ENetPeer* peer, buffer_type* in) {
 	uint8_t type = get_u8(in);
 	int sender = find_player(peer);
@@ -491,6 +529,12 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 			set_spectator(sender, spectator);
 			put_spectator(&out, sender);
 			send_to_others(&out, sender);
+			host_balance_team(sender);
+		} else if (type == PKT_TEAM) {
+			int team = get_u8(in);
+			if (in->error || !is_team(team)) return;
+			players[sender].auto_team = false;
+			host_change_team(sender, team);
 		}
 		return;
 	}
@@ -504,6 +548,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	if (version != NET_PROTOCOL_VERSION) { enet_peer_disconnect(peer, REASON_VERSION); return; }
 	uint32_t crc = get_u32(in);
 	bool spectator = get_u8(in) != 0;
+	int team = get_u8(in);
 	get_text(in, name, sizeof(name));
 	if (in->error) { enet_peer_disconnect(peer, REASON_BAD_DATA); return; }
 
@@ -517,6 +562,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	players[id].spectator = spectator;
 	players[id].peer = peer;
 	memcpy(players[id].name, name, sizeof(name));
+	host_init_team(id, team);
 
 	buffer_type out = {0};
 	put_u8(&out, PKT_WELCOME);
@@ -524,11 +570,13 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	put_u8(&out, (uint8_t)game_mode);
 	put_u8(&out, (uint8_t)max_spectators);
 	put_u8(&out, (uint8_t)server_kind);
+	put_u8(&out, has_teams);
 	put_text(&out, room_name);
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
 		if (!players[i].active) continue;
 		put_u8(&out, (uint8_t)i);
 		put_u8(&out, players[i].spectator);
+		put_u8(&out, players[i].team);
 		put_text(&out, players[i].name);
 	}
 	send_to(peer, &out);
@@ -537,6 +585,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	put_u8(&out, PKT_PLAYER_JOINED);
 	put_u8(&out, (uint8_t)id);
 	put_u8(&out, spectator);
+	put_u8(&out, players[id].team);
 	put_text(&out, name);
 	send_to_others(&out, id);
 
@@ -600,6 +649,7 @@ static void client_send_hello(void) {
 	put_u8(&out, NET_PROTOCOL_VERSION);
 	put_u32(&out, my_levels->crc);
 	put_u8(&out, net_config.spectate);
+	put_u8(&out, (uint8_t)net_config.team);
 	put_text(&out, net_config.player_name);
 	send_to(server_peer, &out);
 }
@@ -613,11 +663,14 @@ static void client_receive(buffer_type* in) {
 		int mode = get_u8(in);
 		int new_max = get_u8(in);
 		int new_kind = get_u8(in);
+		bool new_teams = get_u8(in) != 0;
 		get_text(in, new_room, sizeof(new_room));
 		while (!in->error && in->pos < in->size) {
 			int i = get_u8(in);
 			if (i >= NET_MAX_PLAYERS) return;
 			new_players[i].spectator = get_u8(in) != 0;
+			new_players[i].team = get_u8(in);
+			if (new_teams != is_team(new_players[i].team)) return;
 			get_text(in, new_players[i].name, sizeof(new_players[i].name));
 			new_players[i].active = true;
 		}
@@ -628,6 +681,7 @@ static void client_receive(buffer_type* in) {
 		game_mode = (net_game_mode_type)mode;
 		max_spectators = new_max;
 		server_kind = new_kind;
+		has_teams = new_teams;
 		enet_peer_timeout(server_peer, 0, 0, 0); // back to ENet's normal timeouts
 		printf("[net] Connected as player %d\n", my_id);
 		show_room_status();
@@ -635,11 +689,13 @@ static void client_receive(buffer_type* in) {
 		char name[NET_NAME_SIZE];
 		int id = get_u8(in);
 		bool spectator = get_u8(in) != 0;
+		int team = get_u8(in);
 		get_text(in, name, sizeof(name));
-		if (in->error || id >= NET_MAX_PLAYERS) return;
+		if (in->error || id >= NET_MAX_PLAYERS || has_teams != is_team(team)) return;
 		memset(&players[id], 0, sizeof(players[id]));
 		players[id].active = true;
 		players[id].spectator = spectator;
+		players[id].team = (uint8_t)team;
 		memcpy(players[id].name, name, sizeof(name));
 		printf("[net] %s joined (player %d)\n", name, id);
 		show_room_status();
@@ -695,6 +751,11 @@ static void client_receive(buffer_type* in) {
 		// If it is about us, the host didn't let us change.
 		if (in->error || id >= NET_MAX_PLAYERS || !players[id].active) return;
 		set_spectator(id, spectator);
+	} else if (type == PKT_TEAM && my_id >= 0) {
+		int id = get_u8(in);
+		int team = get_u8(in);
+		if (in->error || id >= NET_MAX_PLAYERS || !players[id].active || !has_teams || !is_team(team)) return;
+		players[id].team = (uint8_t)team;
 	} else if (type == PKT_LEVEL && my_id >= 0) {
 		int index = get_u8(in);
 		size_t size = in->size - in->pos;
@@ -712,6 +773,7 @@ static void client_disconnected(uint32_t reason) {
 	memset(players, 0, sizeof(players));
 	memset(&race, 0, sizeof(race));
 	memset(&host_levels, 0, sizeof(host_levels));
+	has_teams = false;
 	game_mode = NET_GAME_RACE;
 	server_kind = SERVER_PLAYS;
 	switch (reason) {
@@ -753,7 +815,9 @@ bool net_start(const net_levels_type* levels, char* error, int error_size) {
 		my_id = 0;
 		game_mode = net_config.game_mode;
 		max_spectators = net_config.allow_spectators ? net_config.max_spectators : 0;
+		has_teams = net_config.teams && game_mode == NET_GAME_DEATHMATCH;
 		players[0].active = true;
+		host_init_team(0, net_config.team);
 		if (net_config.dedicated) server_kind = net_config.video ? SERVER_WATCHES : SERVER_HEADLESS;
 		players[0].spectator = net_config.spectate || net_config.dedicated;
 		memcpy(players[0].name, net_config.player_name, sizeof(players[0].name));
@@ -840,6 +904,7 @@ void net_leave_room(void) {
 	memset(players, 0, sizeof(players));
 	memset(&race, 0, sizeof(race));
 	memset(&host_levels, 0, sizeof(host_levels));
+	has_teams = false;
 	place_count = event_count = 0;
 	events_sent = 0;
 	has_snapshot = false;
@@ -860,7 +925,7 @@ bool net_is_connecting(void) {
 void net_get_room_info(net_room_info_type* info) {
 	memset(info, 0, sizeof(*info));
 	info->version = NET_PROTOCOL_VERSION;
-	info->mode = (uint8_t)game_mode;
+	info->mode = (uint8_t)(has_teams ? NET_ROOM_MODE_TEAMS : game_mode);
 	info->source = net_config.from_nukemnet ? NET_SOURCE_NUKEMNET : net_config.dedicated ? NET_SOURCE_DEDICATED : NET_SOURCE_GAME;
 	info->players = (uint8_t)net_count_players();
 	info->max_players = (uint8_t)net_get_max_players();
@@ -935,8 +1000,33 @@ void net_set_spectator(bool spectator) {
 	set_spectator(my_id, spectator);
 	buffer_type out = {0};
 	put_spectator(&out, my_id);
-	if (my_id == 0) send_to_others(&out, 0);
-	else send_to(server_peer, &out);
+	if (my_id == 0) {
+		send_to_others(&out, 0);
+		host_balance_team(0);
+	} else {
+		send_to(server_peer, &out);
+	}
+}
+
+bool net_has_teams(void) {
+	return host != NULL && my_id >= 0 && has_teams;
+}
+
+int net_get_team(int id) {
+	return net_has_teams() && id >= 0 && id < NET_MAX_PLAYERS ? players[id].team : 0;
+}
+
+void net_set_team(int team) {
+	if (!net_has_teams() || !is_team(team)) return;
+	if (my_id == 0) {
+		players[0].auto_team = false;
+		host_change_team(0, team);
+		return;
+	}
+	buffer_type out = {0};
+	put_u8(&out, PKT_TEAM);
+	put_u8(&out, (uint8_t)team);
+	send_to(server_peer, &out);
 }
 
 bool net_shares_level(void) {

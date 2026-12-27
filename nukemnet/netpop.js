@@ -14,7 +14,15 @@ module.exports = function () {
         for: 'host-only-shared', label, optional: true, min, max, delta, description, value: c => [option, String(c.value)]});
     const onlyDedicated = {dependsOn: {params: 'dedicated', show: c => !!c?.ParamEl?.dedicated}};
     const matchParameters = {
-        kills: number(20, '-kills', 'Kills', 0, 99, 1, 'Kills to win a match (0 = no limit). Default: 10'),
+        teams: {order: 19, modeSupport: multi, type: 'boolean', for: 'host-only-shared', addFalse: true, label: 'Teams',
+            description: 'Team Deathmatch: red against blue', value: c => ['-teams', c.value ? '1' : '0']},
+        // Each player picks it in the room's left panel; it only shows up when the host ticks Teams
+        team: {order: -120, modeSupport: multi, type: 'choice', for: 'participant', label: 'Team', optional: false,
+            description: 'Your team and color (Teams is on). In the game: F7 to change',
+            value: c => ['-team', c.value],
+            choices: [{label: 'Auto', value: 'auto'}, {label: 'Red', value: 'red'}, {label: 'Blue', value: 'blue'}],
+            dependsOn: {params: 'teams', show: c => !!c?.ParamEl?.teams}},
+        kills: number(20, '-kills', 'Kills', 0, 99, 1, 'Kills of a player, or of a team, to win a match (0 = no limit). Default: 10'),
         minutes: number(21, '-minutes', 'Minutes', 0, 60, 1, 'Longest duration of a match (0 = no limit). Default: 10'),
         potions: {order: 22, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Potions', optional: true,
             description: 'Which potions there are in the arena. Default: all',

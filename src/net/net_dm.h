@@ -16,11 +16,14 @@ parries and turns around as in the original game.
 
 #define NET_DM_FIRST_EVENT 32 // event types from here on belong to this mode
 
+#define NET_TEAM_WINNER 0x40
+
 // Scores and match status, sent by the host now and then.
 typedef struct net_dm_status_type {
 	int16_t scores[NET_MAX_PLAYERS];
+	int16_t team_scores[2];
 	uint8_t is_over;
-	uint8_t winner; // 0xFF = draw
+	uint8_t winner; // a player, NET_TEAM_WINNER + team, or 0xFF = draw
 } net_dm_status_type;
 
 // Returns true while playing a level in this mode.
@@ -49,6 +52,10 @@ bool net_dm_take_restart(void); // host: returns true once when a new match must
 // The player asked to restart the level.
 void net_dm_give_up(void);
 
+// F7: change the team, also on the title screen. Returns true if the key was used.
+bool net_dm_key(int key);
+const char* net_dm_get_team_name(int team);
+
 // Returns true if this mode has already done what the potion does.
 bool net_dm_drink(int potion);
 
@@ -58,7 +65,7 @@ bool net_dm_controls_feather(void);
 // How to draw the local player and the others. These are types for add_objtable().
 enum { NET_LOOK_SHIELD = 6, NET_LOOK_FAINT = 7, NET_LOOK_HALF = 8 };
 int net_dm_get_kid_look(void);
-int net_dm_get_player_look(const net_state_type* state);
+int net_dm_get_player_look(int id, const net_state_type* state);
 
 // Scoreboard, over the picture of the game.
 bool net_dm_shows_scores(void);

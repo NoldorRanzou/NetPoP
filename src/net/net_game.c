@@ -229,7 +229,8 @@ bool net_game_join(int port, char* error, int error_size) {
 bool net_game_create_room(int mode, char* error, int error_size) {
 	net_game_leave_room();
 	net_config.mode = NET_MODE_HOST;
-	net_config.game_mode = (net_game_mode_type)mode;
+	net_config.teams = mode == NET_ROOM_MODE_TEAMS;
+	net_config.game_mode = net_config.teams ? NET_GAME_DEATHMATCH : (net_game_mode_type)mode;
 	snprintf(net_config.room_name, sizeof(net_config.room_name), "%s's room", net_config.player_name);
 	// Another room on this computer may be using the first port.
 	for (int i = 0; i < 10; ++i) {
@@ -554,29 +555,34 @@ static const SDL_Color tunic_colors[NET_MAX_PLAYERS][2] = {
 	{{156,  40,  72, 255}, {104,  24,  48, 255}}, // maroon
 };
 
-static void set_tunic(SDL_Palette* palette, int player) {
+// Which of them a player wears now. The colors of the teams are in the place of their number.
+static int get_tunic(int id) {
+	return net_has_teams() ? net_get_team(id) : id;
+}
+
+static void set_tunic(SDL_Palette* palette, int tunic) {
 	if (palette == NULL || palette->ncolors <= TUNIC_LIGHT) return;
-	SDL_SetPaletteColors(palette, &tunic_colors[player][0], TUNIC_LIGHT, 1);
-	SDL_SetPaletteColors(palette, &tunic_colors[player][1], TUNIC_DARK, 1);
+	SDL_SetPaletteColors(palette, &tunic_colors[tunic][0], TUNIC_LIGHT, 1);
+	SDL_SetPaletteColors(palette, &tunic_colors[tunic][1], TUNIC_DARK, 1);
 }
 
 // The local player wears their color too, so everyone sees the same.
 static void color_local_kid(void) {
 	static const chtab_type* colored_chtab = NULL;
-	static int colored_player = 0;
+	static int colored_tunic = 0;
 	chtab_type* kid = chtab_addrs[id_chtab_2_kid];
-	int player = MAX(net_get_my_id(), 0);
-	if (kid == NULL || (kid == colored_chtab && player == colored_player)) return;
+	int tunic = get_tunic(MAX(net_get_my_id(), 0));
+	if (kid == NULL || (kid == colored_chtab && tunic == colored_tunic)) return;
 	for (int i = 0; i < kid->n_images; ++i) {
-		if (kid->images[i] != NULL) set_tunic(kid->images[i]->format->palette, player);
+		if (kid->images[i] != NULL) set_tunic(kid->images[i]->format->palette, tunic);
 	}
 	colored_chtab = kid;
-	colored_player = player;
+	colored_tunic = tunic;
 }
 
 // Creates the copy of the Prince with a different tunic color, the first time it is needed.
-static bool prepare_player_sprites(int player) {
-	chtab_type** copy = &chtab_addrs[id_chtab_10_net_players + player];
+static bool prepare_player_sprites(int tunic) {
+	chtab_type** copy = &chtab_addrs[id_chtab_10_net_players + tunic];
 	const chtab_type* kid = chtab_addrs[id_chtab_2_kid];
 	if (*copy != NULL) return true;
 	if (kid == NULL) return false;
@@ -594,7 +600,7 @@ static bool prepare_player_sprites(int player) {
 		SDL_Palette* palette = SDL_AllocPalette(old_palette->ncolors);
 		if (palette == NULL) continue;
 		SDL_SetPaletteColors(palette, old_palette->colors, 0, old_palette->ncolors);
-		set_tunic(palette, player);
+		set_tunic(palette, tunic);
 		SDL_SetSurfacePalette(image, palette);
 		SDL_FreePalette(palette); // the image keeps its own reference
 	}
@@ -612,7 +618,7 @@ static tile_area_type previous_areas[NET_MAX_PLAYERS];
 void net_game_draw_color_sample(const rect_type* rect, int player) {
 	SDL_Rect dest;
 	rect_to_sdlrect(rect, &dest);
-	const SDL_Color* color = &tunic_colors[player][0];
+	const SDL_Color* color = &tunic_colors[get_tunic(player)][0];
 	SDL_FillRect(current_target_surface, &dest, SDL_MapRGBA(current_target_surface->format, color->r, color->g, color->b, 255));
 }
 
@@ -648,8 +654,8 @@ static void draw_player(int id, const net_state_type* state) {
 	previous_areas[id].top_row = prev_char_top_row;
 	previous_areas[id].col_right = prev_char_col_right;
 	previous_areas[id].col_left = prev_char_col_left;
-	obj_chtab = id_chtab_10_net_players + id;
-	int look = net_dm_get_player_look(state);
+	obj_chtab = id_chtab_10_net_players + get_tunic(id);
+	int look = net_dm_get_player_look(id, state);
 	add_objtable(look != 0 ? look : 2); // 2: drawn the same way as a guard
 	if (state->hp < previous_hp[id]) draw_hurt_splash();
 	previous_hp[id] = state->hp;
@@ -671,7 +677,7 @@ void net_game_draw_players(void) {
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
 		net_state_type state;
 		if (id != net_get_my_id() && net_get_player(id, &state) && state.level == current_level &&
-				state.room == drawn_room && prepare_player_sprites(id)) {
+				state.room == drawn_room && prepare_player_sprites(get_tunic(id))) {
 			draw_player(id, &state);
 		} else {
 			previous_areas[id] = empty_area;

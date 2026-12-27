@@ -20,6 +20,8 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #define LIFE_POTION_FACTOR 3           // the extra life takes longer than the other potions to come back
 #define TILE_FRAMES SECONDS(30)        // floors come back after this long
 #define NOBODY 0xFF
+#define CHANGED_TEAM 0xFE              // like a killer, but nobody wins or loses anything
+#define TEAM_KEY_DELAY_MS 2000
 
 enum {
 	EV_STRIKE = NET_DM_FIRST_EVENT, // room, x, row, direction, frame, is strong
@@ -33,6 +35,7 @@ enum {
 enum { POTION_LIFE = 2, POTION_FEATHER, POTION_INVERT, POTION_POISON, POTION_OPEN, POTION_STRENGTH, POTION_SHIELD, POTION_SHADOW };
 
 static int scores[NET_MAX_PLAYERS];
+static int team_scores[2]; // these include the players who have left
 static net_match_type rules;
 static bool match_over;
 static int winner;
@@ -52,6 +55,8 @@ static int parried_frames[NET_MAX_PLAYERS];
 static int opponent; // the player that the game sees as the guard
 static bool give_up, must_spawn, died_while_away;
 static word tile_frames[720];
+static int my_team;
+static bool changed_team;
 
 bool net_dm_active(void) {
 	return net_is_deathmatch() && net_coop_active();
@@ -59,6 +64,10 @@ bool net_dm_active(void) {
 
 static bool get_opponent(int id, net_state_type* state) {
 	return id != net_get_my_id() && net_get_player(id, state) && state->level == current_level;
+}
+
+static bool is_teammate(int id) {
+	return net_has_teams() && net_get_team(id) == net_get_team(net_get_my_id());
 }
 
 #define SEND(type, ...) do { \
@@ -101,7 +110,7 @@ static const net_coop_place_type* choose_spawn(void) {
 		int value = 2000;
 		for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
 			net_state_type state;
-			if (!get_opponent(id, &state) || !state.alive) continue;
+			if (is_teammate(id) || !get_opponent(id, &state) || !state.alive) continue;
 			if (state.room == spawns[i].room) value = 0;
 			else if (state.room == links->left || state.room == links->right || state.room == links->up || state.room == links->down) value = MIN(value, 1000);
 		}
@@ -152,16 +161,22 @@ static void end_match(int who) {
 	winner = who;
 	if (who == NOBODY) {
 		net_game_show_message("", "THE MATCH ENDS IN A DRAW");
+	} else if (who >= NET_TEAM_WINNER) {
+		net_game_show_message(net_dm_get_team_name(who - NET_TEAM_WINNER), " TEAM WINS THE MATCH");
 	} else {
 		net_game_show_message(net_game_get_name(who), " WINS THE MATCH");
 	}
-	if (who == net_get_my_id()) play_sound(sound_41_end_level_music);
+	if (who == net_get_my_id() || (who == NET_TEAM_WINNER + net_get_team(net_get_my_id()) && !net_spec_active())) play_sound(sound_41_end_level_music);
 }
 
 static void host_end_match(int who) {
 	if (match_over) return;
 	SEND(EV_MATCH_OVER, (byte)who);
 	end_match(who);
+}
+
+static bool is_valid_winner(int who) {
+	return who < NET_MAX_PLAYERS || who == NET_TEAM_WINNER + NET_TEAM_RED || who == NET_TEAM_WINNER + NET_TEAM_BLUE;
 }
 
 static bool is_in_room(int id) {
@@ -173,6 +188,11 @@ static bool is_playing(int id) {
 }
 
 static void host_time_is_up(void) {
+	if (net_has_teams()) {
+		int difference = team_scores[0] - team_scores[1];
+		host_end_match(difference == 0 ? NOBODY : NET_TEAM_WINNER + (difference > 0 ? NET_TEAM_RED : NET_TEAM_BLUE));
+		return;
+	}
 	int best = NOBODY;
 	bool is_draw = false;
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
@@ -187,26 +207,39 @@ static void host_time_is_up(void) {
 	host_end_match(is_draw ? NOBODY : best);
 }
 
+static void add_score(int id, int points) {
+	scores[id] += points;
+	if (net_has_teams()) team_scores[net_get_team(id) - NET_TEAM_RED] += points;
+}
+
 static void apply_death(int victim, int killer) {
 	if (match_over) return;
 	char text[48];
 	char victim_name[11];
 	net_game_copy_name(victim_name, sizeof(victim_name), net_game_get_name(victim));
 	if (killer < NET_MAX_PLAYERS && killer != victim && is_in_room(killer)) {
-		++scores[killer];
+		add_score(killer, 1);
 		snprintf(text, sizeof(text), " KILLED %s", victim_name);
 		net_game_show_message(net_game_get_name(killer), text);
 		if (killer == net_get_my_id()) play_sound(sound_37_victory);
-		if (net_get_my_id() == 0 && rules.kills > 0 && scores[killer] >= rules.kills) host_end_match(killer);
+		if (net_get_my_id() == 0 && rules.kills > 0) {
+			int team = net_get_team(killer);
+			if (net_has_teams() && team_scores[team - NET_TEAM_RED] >= rules.kills) host_end_match(NET_TEAM_WINNER + team);
+			if (!net_has_teams() && scores[killer] >= rules.kills) host_end_match(killer);
+		}
+	} else if (killer == CHANGED_TEAM && net_has_teams()) {
+		snprintf(text, sizeof(text), " IS NOW %s", net_dm_get_team_name(net_get_team(victim)));
+		net_game_show_message(net_game_get_name(victim), text);
 	} else {
-		if (rules.suicide) --scores[victim];
+		if (rules.suicide) add_score(victim, -1);
 		net_game_show_message(net_game_get_name(victim), " DIED ALONE");
 	}
 }
 
 static void report_my_death(void) {
-	int killer = attacked_frames > 0 ? attacker : NOBODY;
+	int killer = attacked_frames > 0 ? attacker : changed_team ? CHANGED_TEAM : NOBODY;
 	attacked_frames = 0;
+	changed_team = false;
 	SEND(EV_DIED, (byte)killer);
 	apply_death(net_get_my_id(), killer);
 }
@@ -264,7 +297,7 @@ static void choose_opponent(void) {
 	net_state_type best_state = {0};
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
 		net_state_type state;
-		if (!get_opponent(id, &state) || !state.alive || state.room != drawn_room || Kid.room != drawn_room) continue;
+		if (is_teammate(id) || !get_opponent(id, &state) || !state.alive || state.room != drawn_room || Kid.room != drawn_room) continue;
 		// The Prince must not react to somebody the player can hardly see.
 		if ((state.effects & NET_EFFECT_SHADOW) && state.sword != sword_2_drawn) continue;
 		int distance = ABS(state.x - Kid.x) + (state.curr_row == Kid.curr_row ? 0 : 1000);
@@ -335,7 +368,7 @@ static void get_hurt(int from, bool strong) {
 
 // Somebody has thrust their sword: does it reach us?
 static void receive_strike(int from, const byte* data) {
-	if (!can_be_hit() || data[0] != Kid.room || (sbyte)data[2] != Kid.curr_row || parried_frames[from] > 0) return;
+	if (is_teammate(from) || !can_be_hit() || data[0] != Kid.room || (sbyte)data[2] != Kid.curr_row || parried_frames[from] > 0) return;
 	if (data[4] != frame_153_strike_3 && data[4] != frame_154_poking) return;
 	const char_type saved_char = Char, saved_opp = Opp;
 	memset(&Char, 0, sizeof(Char));
@@ -391,12 +424,12 @@ void net_dm_apply_event(const net_event_type* event) {
 			apply_death(event->player, data[0]);
 			break;
 		case EV_INVERT:
-			if (Kid.alive >= 0 || match_over || net_spec_active()) return;
+			if (Kid.alive >= 0 || match_over || net_spec_active() || is_teammate(event->player)) return;
 			invert = INVERT_FRAMES;
 			net_game_show_message(net_game_get_name(event->player), " TURNED YOU UPSIDE DOWN");
 			break;
 		case EV_MATCH_OVER:
-			if (event->player == 0) end_match(data[0] < NET_MAX_PLAYERS ? data[0] : NOBODY);
+			if (event->player == 0) end_match(is_valid_winner(data[0]) ? data[0] : NOBODY);
 			break;
 	}
 }
@@ -419,7 +452,7 @@ bool net_dm_drink(int potion) {
 			feather = FEATHER_FRAMES;
 			return true;
 		case POTION_INVERT:
-			potion_effect(color_2_green, "THE OTHERS ARE UPSIDE DOWN");
+			potion_effect(color_2_green, net_has_teams() ? "THE OTHER TEAM IS UPSIDE DOWN" : "THE OTHERS ARE UPSIDE DOWN");
 			net_coop_send(EV_INVERT, 0, NULL);
 			return true;
 		case POTION_POISON:
@@ -479,8 +512,8 @@ int net_dm_get_kid_look(void) {
 	return net_dm_active() ? get_look(get_my_effects(), Kid.sword, true) : 0;
 }
 
-int net_dm_get_player_look(const net_state_type* state) {
-	return net_dm_active() ? get_look(state->effects, state->sword, net_spec_active()) : 0;
+int net_dm_get_player_look(int id, const net_state_type* state) {
+	return net_dm_active() ? get_look(state->effects, state->sword, net_spec_active() || is_teammate(id)) : 0;
 }
 
 bool net_dm_shows_scores(void) {
@@ -493,13 +526,15 @@ bool net_dm_shows_scores(void) {
 void net_dm_get_status(net_dm_status_type* status) {
 	memset(status, 0, sizeof(*status));
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) status->scores[id] = (int16_t)scores[id];
+	for (int i = 0; i < 2; ++i) status->team_scores[i] = (int16_t)team_scores[i];
 	status->is_over = match_over;
 	status->winner = (byte)winner;
 }
 
 void net_dm_set_status(const net_dm_status_type* status) {
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) scores[id] = status->scores[id];
-	if (status->is_over) end_match(status->winner < NET_MAX_PLAYERS ? status->winner : NOBODY);
+	for (int i = 0; i < 2; ++i) team_scores[i] = status->team_scores[i];
+	if (status->is_over) end_match(is_valid_winner(status->winner) ? status->winner : NOBODY);
 }
 
 void net_dm_fill_state(net_state_type* state) {
@@ -531,6 +566,9 @@ void net_dm_before_level(void) {
 
 void net_dm_level_loaded(void) {
 	memset(scores, 0, sizeof(scores));
+	memset(team_scores, 0, sizeof(team_scores));
+	my_team = net_get_team(net_get_my_id());
+	changed_team = false;
 	memset(tile_frames, 0, sizeof(tile_frames));
 	memset(parried_frames, 0, sizeof(parried_frames));
 	match_over = restart_wanted = false;
@@ -578,7 +616,33 @@ void net_dm_leave(void) {
 }
 
 void net_dm_come_back(void) {
+	my_team = net_get_team(net_get_my_id());
 	must_spawn = true;
+}
+
+const char* net_dm_get_team_name(int team) {
+	return team == NET_TEAM_RED ? "RED" : team == NET_TEAM_BLUE ? "BLUE" : "AUTO";
+}
+
+bool net_dm_key(int key) {
+	static Uint32 last_time = 0;
+	if (key != SDL_SCANCODE_F7 || !net_has_teams()) return false;
+	if (last_time != 0 && SDL_GetTicks() - last_time < TEAM_KEY_DELAY_MS) return true;
+	last_time = MAX(SDL_GetTicks(), 1);
+	int team = net_get_team(net_get_my_id()) == NET_TEAM_RED ? NET_TEAM_BLUE : NET_TEAM_RED;
+	net_set_team(team);
+	if (net_spec_active()) net_game_show_message("YOUR TEAM: ", net_dm_get_team_name(team));
+	return true;
+}
+
+// Whoever changes their team comes back as after dying, in another place.
+static void check_my_team(void) {
+	int team = net_get_team(net_get_my_id());
+	if (team == my_team) return;
+	my_team = team;
+	if (Kid.alive >= 0 || hitp_curr == 0 || match_over) return;
+	changed_team = true;
+	give_up = true;
 }
 
 bool net_dm_take_restart(void) {
@@ -608,6 +672,7 @@ void net_dm_tick(void) {
 		must_spawn = true;
 	}
 	update_effects();
+	check_my_team();
 
 	if (Kid.alive >= 0 || hitp_curr == 0) {
 		if (dead_frames == 0 && !died_while_away) {
@@ -639,24 +704,37 @@ void net_dm_tick(void) {
 
 // Draws the scoreboard. Called by draw_overlay(), with overlay_surface as the target.
 void net_dm_draw_scores(rect_type* drawn_rect) {
+	bool teams = net_has_teams();
 	int order[NET_MAX_PLAYERS];
 	int count = 0;
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
 		if (!is_playing(id)) continue;
 		int i = count++;
-		for (; i > 0 && scores[order[i - 1]] < scores[id]; --i) order[i] = order[i - 1];
+		// With teams, first the red ones.
+		int value = scores[id] - 10000 * net_get_team(id);
+		for (; i > 0 && scores[order[i - 1]] - 10000 * net_get_team(order[i - 1]) < value; --i) order[i] = order[i - 1];
 		order[i] = id;
 	}
 	char text[48];
-	rect_type box = {30, 70, (short)(30 + 22 + 12 * count), 250};
+	rect_type box = {30, 70, (short)(30 + 22 + 12 * count + (teams ? 14 : 0)), 250};
 	draw_rect_with_alpha(&box, color_0_black, 176);
 	rect_type line = {(short)(box.top + 5), (short)(box.left + 8), (short)(box.top + 15), (short)(box.right - 8)};
 	if (match_over) snprintf(text, sizeof(text), "NEXT MATCH SOON");
 	else if (rules.kills > 0) snprintf(text, sizeof(text), "FIRST TO %d", rules.kills);
-	else snprintf(text, sizeof(text), "DEATHMATCH");
+	else snprintf(text, sizeof(text), "%s", teams ? "TEAM DEATHMATCH" : "DEATHMATCH");
 	show_text_with_color(&line, halign_center, valign_top, text, color_14_brightyellow);
 	line.top += 3;
 	line.bottom += 3;
+	if (teams) {
+		line.top += 11;
+		line.bottom += 11;
+		snprintf(text, sizeof(text), "RED %d", team_scores[0]);
+		show_text_with_color(&line, halign_left, valign_top, text, color_12_brightred);
+		snprintf(text, sizeof(text), "BLUE %d", team_scores[1]);
+		show_text_with_color(&line, halign_right, valign_top, text, color_9_brightblue);
+		line.top += 3;
+		line.bottom += 3;
+	}
 	for (int i = 0; i < count; ++i) {
 		int id = order[i];
 		line.top += 12;

@@ -10,10 +10,11 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 #include "net_cli.h"
 
-#define NET_PROTOCOL_VERSION 8 // must change when the messages do
+#define NET_PROTOCOL_VERSION 9 // must change when the messages do
 #define NET_MAX_PLAYERS 13 // seats in a room: 8 players, 4 spectators and the dedicated server
 #define NET_MAX_PLAYING 8
 #define NET_MAX_COOP_PLAYERS 4
+#define NET_ROOM_MODE_TEAMS 3 // in the room list, deathmatch with teams looks like one more mode
 #define NET_GAME_END 16 // "level" number that means the whole game was finished
 
 // The guard of a room, sent by the player who simulates it (co-op only).
@@ -147,6 +148,11 @@ void net_set_spectator(bool spectator);
 // Returns true if all players share the same level: co-op and deathmatch.
 bool net_shares_level(void);
 bool net_is_deathmatch(void);
+
+// Deathmatch with teams. The host has the last word, so changes take a moment.
+bool net_has_teams(void);
+int net_get_team(int id); // NET_TEAM_RED or NET_TEAM_BLUE. Without teams, 0
+void net_set_team(int team); // of the local player
 
 // Shared level: sends an event to all other players. They receive it in order and only once.
 void net_send_event(const net_event_type* event);

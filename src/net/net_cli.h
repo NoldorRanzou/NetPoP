@@ -26,6 +26,13 @@ typedef enum net_game_mode_type {
 	NET_GAME_DEATHMATCH,
 } net_game_mode_type;
 
+// Teams of a deathmatch.
+typedef enum net_team_type {
+	NET_TEAM_AUTO, // the host chooses the one with fewer players
+	NET_TEAM_RED,
+	NET_TEAM_BLUE,
+} net_team_type;
+
 typedef enum net_potions_type {
 	NET_POTIONS_ALL,
 	NET_POTIONS_ORIGINAL, // without strength, shield and shadow
@@ -53,6 +60,7 @@ typedef struct net_config_type {
 	char player_name[NET_NAME_SIZE];
 	char room_name[NET_ROOM_SIZE];
 	char levelset_path[NET_PATH_SIZE]; // empty = original levels
+	int team;      // -team: NET_TEAM_*, only used in rooms with teams
 	bool spectate; // -spectate: start watching instead of playing
 	// Dedicated server: a host that doesn't play. Matches start and end by themselves.
 	bool dedicated;      // -dedicated
@@ -66,6 +74,7 @@ typedef struct net_config_type {
 	int is_public;      // -public: 0 = the room doesn't appear in any list
 	// Only the host's choices count:
 	net_game_mode_type game_mode; // -mode
+	int teams;            // -teams: 1 = red against blue. Only in deathmatch
 	int allow_spectators; // -allowspec: 0 = nobody can watch
 	int max_spectators;   // -maxspec
 	net_match_type match;
@@ -76,7 +85,7 @@ extern net_config_type net_config;
 // Returns false if any rule is out of range.
 bool net_match_is_valid(const net_match_type* match);
 
-// netpop.cfg: the player's name and the address of the master server. The options of the command line win.
+// netpop.cfg: the player's name and team, and the address of the master server. The options of the command line win.
 void net_config_load(const char* path);
 bool net_config_save(const char* path);
 

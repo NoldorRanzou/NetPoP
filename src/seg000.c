@@ -23,6 +23,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "net/net_coop.h"
 #include "net/net_spec.h"
 #include "net/net_browser.h"
+#include "net/net_dm.h"
 #include <setjmp.h>
 #define _USE_MATH_DEFINES
 #include <math.h>
@@ -598,7 +599,7 @@ int process_key() {
 	else if (replaying) key_press_while_replaying(&key);
 #endif
 	if (key == 0) return 0;
-	if (net_spec_key(key)) return 1; // NetPoP
+	if (net_dm_key(key) || net_spec_key(key)) return 1; // NetPoP
 	if (is_keyboard_mode) clear_kbd_buf();
 
 	switch(key) {
