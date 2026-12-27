@@ -41,16 +41,18 @@ while [ ${#pending[@]} -gt 0 ]; do
 	done
 done
 
-# Their licenses.
+# Their licenses. Some packages have several files with the same name, in different folders.
 for package in $(for dll in "$out"/*.dll; do pacman -Qqo "$BIN/$(basename "$dll")"; done | sort -u); do
 	short=${package#mingw-w64-ucrt-x86_64-}
-	files=$(pacman -Qql "$package" | grep '/share/licenses/.*[^/]$' || true)
-	if [ -z "$files" ]; then
-		pacman -Qi "$package" > "$out/licenses/$short.txt"
-	else
-		mkdir -p "$out/licenses/$short"
-		cp $files "$out/licenses/$short/"
+	if [ "$short" = enet ]; then # its package doesn't bring any
+		cp doc/license_enet.txt "$out/licenses/enet.txt"
+		continue
 	fi
+	files=$(pacman -Qql "$package" | grep '/share/licenses/.*[^/]$') || { echo "No license found for $package" >&2; exit 1; }
+	for file in $files; do
+		relative=${file#*/share/licenses/}
+		cp "$file" "$out/licenses/${relative//\//-}"
+	done
 done
 
 (cd release && /c/Windows/System32/tar.exe -a -cf "$name.zip" "$name")
