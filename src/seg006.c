@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_coop.h"
 
 #define SEQTBL_BASE 0x196E
 #define SEQTBL_0 (seqtbl - SEQTBL_BASE)
@@ -1068,6 +1069,7 @@ void check_on_floor() {
 				(Char.room == 2 || (Char.room == 13 && tile_col >= 6))
 			) {
 				curr_room_tiles[curr_tilepos] = tiles_1_floor;
+				net_coop_tile_changed(curr_room, curr_tilepos); // NetPoP
 				set_wipe(curr_tilepos, 1);
 				set_redraw_full(curr_tilepos, 1);
 				++curr_tilepos;
@@ -1359,6 +1361,7 @@ void play_kid() {
 			load_fram_det_col();
 			set_start_pos();
 		}
+		if (net_coop_active()) return; // NetPoP: net_coop_tick() brings the player back
 		if (check_sound_playing() && current_sound != 5) { // gate opening
 			return;
 		}
@@ -1674,6 +1677,7 @@ void do_pickup(int obj_type) {
 	// erase picked up item
 	curr_room_tiles[curr_tilepos] = tiles_1_floor;
 	curr_room_modif[curr_tilepos] = 0;
+	net_coop_tile_changed(curr_room, curr_tilepos); // NetPoP
 	redraw_height = 35;
 	set_wipe(curr_tilepos, 1);
 	set_redraw_full(curr_tilepos, 1);
@@ -1858,6 +1862,7 @@ void proc_get_object() {
 	if (Char.charid != charid_0_kid || pickup_obj_type == 0) return;
 	if (pickup_obj_type == -1) {
 		have_sword = -1;
+		net_coop_got_sword(); // NetPoP
 		play_sound(sound_37_victory); // get sword
 		flash_color = color_14_brightyellow;
 		flash_time = 8;
@@ -1935,6 +1940,7 @@ void on_guard_killed() {
 		flash_time = /*18*/ custom->jaffar_victory_flash_time;
 		is_show_time = 1;
 		leveldoor_open = 2;
+		net_coop_jaffar_died(); // NetPoP
 		play_sound(sound_43_victory_Jaffar); // Jaffar's death
 	} else if (Char.charid != charid_1_shadow) {
 		play_sound(sound_37_victory); // Guard's death

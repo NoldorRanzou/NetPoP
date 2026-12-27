@@ -5,6 +5,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "../common.h"
 #include "net.h"
 #include "net_cli.h"
+#include "net_coop.h"
 #include "net_game.h"
 
 #define FIRST_LEVEL_RESOURCE 2000
@@ -83,7 +84,16 @@ void net_game_start(void) {
 	net_game_update();
 }
 
+static net_state_type last_state;
+static Uint32 last_state_time;
+static bool is_stopped = false; // this game or another one is paused
+
 void net_game_update(void) {
+	// While the game is stopped, show the others that we are still here.
+	if (is_stopped && net_coop_active() && SDL_GetTicks() - last_state_time > 400) {
+		last_state_time = SDL_GetTicks();
+		net_send_state(&last_state);
+	}
 	if (!net_update() || window_ == NULL) return;
 	char title[200];
 	snprintf(title, sizeof(title), "NetPoP - %s", net_get_status());
@@ -140,7 +150,11 @@ void net_game_new_game(int level) {
 
 void net_game_level_finished(int level) {
 	if (net_config.mode == NET_MODE_OFF || level == 0) return; // level 0 is the demo
-	net_send_level_finished(level);
+	if (net_is_coop()) {
+		if (level == NET_GAME_END) net_coop_game_finished();
+	} else {
+		net_send_level_finished(level);
+	}
 	net_game_update(); // the next cutscene can take a while: send it now
 }
 
@@ -165,6 +179,21 @@ static void copy_name_for_game(char* dst, int size, const char* src) {
 	dst[length] = '\0';
 }
 
+void net_game_show_message(const char* name, const char* rest) {
+	char short_name[17];
+	char text[80];
+	copy_name_for_game(short_name, sizeof(short_name), name);
+	// If the notice doesn't fit in the bottom line, SDLPoP would only show its end: shorten the name until it fits.
+	int length = (int)strlen(short_name);
+	do {
+		short_name[length] = '\0';
+		snprintf(text, sizeof(text), "%s%s", short_name, rest);
+	} while (get_line_width(text, (int)strlen(text)) > rect_bottom_text.right - rect_bottom_text.left - 4 && --length > 0);
+	display_text_bottom(text);
+	text_time_total = 60; // 5 seconds
+	text_time_remaining = 60;
+}
+
 static void show_next_place(void) {
 	static int wait_ticks = 0;
 	if (wait_ticks > 0) {
@@ -173,30 +202,24 @@ static void show_next_place(void) {
 	}
 	net_place_type place;
 	if (!net_take_place(&place)) return;
-	char name[17];
 	char text[64];
-	copy_name_for_game(name, sizeof(name), place.name);
 	const char* ordinal = place.place == 1 ? "ST" : place.place == 2 ? "ND" : place.place == 3 ? "RD" : "TH"; // at most 8 players
-	// If the notice doesn't fit in the bottom line, SDLPoP would only show its end: shorten the name until it fits.
-	for (int length = (int)strlen(name); length > 0; --length) {
-		name[length] = '\0';
-		if (place.level != NET_GAME_END) {
-			snprintf(text, sizeof(text), "%s: LEVEL %d, %d%s PLACE", name, place.level, place.place, ordinal);
-		} else if (place.place == 1) {
-			snprintf(text, sizeof(text), "%s WINS THE RACE", name);
-		} else {
-			snprintf(text, sizeof(text), "%s FINISHES IN %d%s PLACE", name, place.place, ordinal);
-		}
-		if (get_line_width(text, (int)strlen(text)) <= rect_bottom_text.right - rect_bottom_text.left - 4) break;
+	if (place.level != NET_GAME_END) {
+		snprintf(text, sizeof(text), ": LEVEL %d, %d%s PLACE", place.level, place.place, ordinal);
+	} else if (place.place == 1) {
+		snprintf(text, sizeof(text), " WINS THE RACE");
+	} else {
+		snprintf(text, sizeof(text), " FINISHES IN %d%s PLACE", place.place, ordinal);
 	}
-	display_text_bottom(text);
-	text_time_total = 60; // 5 seconds
-	text_time_remaining = 60;
+	net_game_show_message(place.name, text);
 	wait_ticks = 24;
 }
 
 void net_game_tick(void) {
 	if (net_config.mode == NET_MODE_OFF || current_level == 0) return;
+	static byte tick = 0;
+	bool coop = net_coop_active();
+	if (coop) net_coop_tick();
 	net_state_type state = {
 		.level = (uint8_t)current_level,
 		.room = Kid.room,
@@ -208,9 +231,52 @@ void net_game_tick(void) {
 		.direction = Kid.direction,
 		.curr_col = Kid.curr_col,
 		.curr_row = Kid.curr_row,
+		.alive = Kid.alive < 0,
+		.tick = ++tick,
 	};
+	if (coop) net_coop_fill_state(&state);
+	last_state = state;
+	last_state_time = SDL_GetTicks();
 	net_send_state(&state);
+	if (coop) net_coop_after_send();
 	show_next_place();
+}
+
+// ---- Pausing and saving ----
+
+void net_game_expired(void) {
+	if (net_coop_active()) net_end_race();
+}
+
+bool net_game_block_quicksave(void) {
+	if (net_get_my_id() < 0) return false;
+	if (need_quick_save || need_quick_load) net_game_show_message("", "NOT AVAILABLE ONLINE");
+	need_quick_save = 0;
+	need_quick_load = 0;
+	return true;
+}
+
+void net_game_set_paused(bool paused) {
+	if (net_config.mode == NET_MODE_OFF) return;
+	is_stopped = paused;
+	net_set_paused(paused);
+	net_game_update();
+}
+
+void net_game_wait_while_paused(void) {
+	if (is_cutscene || !net_coop_active()) return;
+	int id = net_get_paused_player();
+	if (id < 0) return;
+	net_game_show_message(net_get_player_name(id), " PAUSED THE GAME");
+	is_stopped = true;
+	while (net_coop_active() && net_get_paused_player() >= 0) {
+		idle();
+		key_test_quit(); // ignore the keys pressed meanwhile
+		net_game_check_race();
+		delay_ticks(1);
+	}
+	is_stopped = false;
+	erase_bottom_text(1);
 }
 
 // ---- Drawing the other players ----

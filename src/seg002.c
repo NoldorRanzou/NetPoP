@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_coop.h"
 
 // These were moved to custom_options_type.
 /*
@@ -120,8 +121,8 @@ void enter_guard() {
 		// try to see if there are offscreen guards in the left and right rooms that might be visible from this room
 		short left_guard_tile = 31;
 		short right_guard_tile = 31;
-		if (room_L > 0) left_guard_tile = level.guards_tile[room_L-1];
-		if (room_R > 0) right_guard_tile = level.guards_tile[room_R-1];
+		if (room_L > 0 && !net_coop_teammate_in_room(room_L)) left_guard_tile = level.guards_tile[room_L-1];
+		if (room_R > 0 && !net_coop_teammate_in_room(room_R)) right_guard_tile = level.guards_tile[room_R-1];
 
 		int other_guard_x;
 		sbyte other_guard_dir;
@@ -170,6 +171,8 @@ loc_left_guard_tile:
 
 		level.guards_tile[other_room_minus_1] = 0xFF;
 		level.guards_seq_hi[other_room_minus_1] = 0;
+		net_coop_guard_saved(room_minus_1 + 1); // NetPoP
+		net_coop_guard_saved(other_room_minus_1 + 1);
 	}
 #endif
 
@@ -239,6 +242,7 @@ loc_left_guard_tile:
 
 // seg002:0269
 void check_guard_fallout() {
+	if (net_coop_guard_is_remote()) return; // NetPoP
 	if (Guard.direction == dir_56_none || Guard.y < 211) {
 		return;
 	}
@@ -263,6 +267,7 @@ void check_guard_fallout() {
 	} else {
 		on_guard_killed();
 		level.guards_tile[drawn_room - 1] = -1;
+		net_coop_guard_saved(drawn_room); // NetPoP
 		Guard.direction = dir_56_none;
 		draw_guard_hp(0, guardhp_curr);
 		guardhp_curr = 0;
@@ -293,6 +298,7 @@ void leave_guard() {
 		level.guards_seq_lo[room_minus_1] = Guard.curr_seq;
 		level.guards_seq_hi[room_minus_1] = Guard.curr_seq >> 8;
 	}
+	net_coop_guard_saved(Guard.room); // NetPoP
 	Guard.direction = dir_56_none;
 	draw_guard_hp(0, guardhp_curr);
 	guardhp_curr = 0;
@@ -302,6 +308,8 @@ void leave_guard() {
 void follow_guard() {
 	level.guards_tile[Kid.room - 1] = 0xFF;
 	level.guards_tile[Guard.room - 1] = 0xFF;
+	net_coop_guard_saved(Kid.room); // NetPoP
+	net_coop_guard_saved(Guard.room);
 	loadshad();
 	goto_other_room(roomleave_result);
 	saveshad();
@@ -336,6 +344,7 @@ void exit_room() {
 		return;
 	}
 #endif
+	if (net_coop_leave_room()) return; // NetPoP
 	if (Guard.direction == dir_56_none) return;
 	if (Guard.alive < 0 && Guard.sword == sword_2_drawn) {
 		short kid_room_m1 = Kid.room - 1;
@@ -531,6 +540,7 @@ void sword_disappears() {
 		get_tile(15, 1, 0);
 		curr_room_tiles[curr_tilepos] = tiles_1_floor;
 		curr_room_modif[curr_tilepos] = 0; // added, a nonzero modifier may show fake tiles
+		net_coop_tile_changed(curr_room, curr_tilepos); // NetPoP
 	}
 }
 
@@ -963,6 +973,7 @@ void hurt_by_sword() {
 
 // seg002:0CD4
 void check_sword_hurt() {
+	if (net_coop_send_guard_hit()) return; // NetPoP
 	if (Guard.action == actions_99_hurt) {
 		if (Kid.action == actions_99_hurt) {
 			Kid.action = actions_1_run_jump;
@@ -986,7 +997,9 @@ void check_sword_hurting() {
 	// frames 217..228: go up on stairs
 	if (kid_frame != 0 && (kid_frame < frame_219_exit_stairs_3 || kid_frame >= 229)) {
 		loadshad_and_opp();
-		check_hurting();
+		word old_seq = Char.curr_seq;
+		if (net_coop_guard_can_strike()) check_hurting(); // NetPoP
+		if (Char.curr_seq != old_seq) net_coop_guard_was_parried(); // NetPoP
 		saveshad_and_opp();
 		loadkid_and_opp();
 		check_hurting();
@@ -1052,6 +1065,7 @@ void check_skel() {
 		if (curr_tile2 == tiles_21_skeleton) {
 			// erase skeleton
 			curr_room_tiles[curr_tilepos] = tiles_1_floor;
+			net_coop_tile_changed(curr_room, curr_tilepos); // NetPoP
 			redraw_height = 24;
 			set_redraw_full(curr_tilepos, 1);
 			set_wipe(curr_tilepos, 1);
@@ -1216,6 +1230,7 @@ void autocontrol_shadow_level12() {
 		add_life();
 		// time of Kid-shadow flash
 		united_with_shadow = 42;
+		net_coop_united_with_shadow(); // NetPoP
 		// put the Kid where the shadow was
 		Char.charid = charid_0_kid;
 		savekid();

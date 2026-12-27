@@ -20,6 +20,7 @@ The authors of this program may be contacted at https://forum.princed.org
 
 #include "common.h"
 #include "net/net_game.h"
+#include "net/net_coop.h"
 #include <setjmp.h>
 #define _USE_MATH_DEFINES
 #include <math.h>
@@ -191,6 +192,7 @@ word first_start = 1;
 jmp_buf setjmp_buf;
 // seg000:0358
 void start_game() {
+	net_game_set_paused(false); // NetPoP
 #ifdef USE_COPYPROT
 	word which_entry;
 	word entry_used[40];
@@ -493,6 +495,7 @@ int quick_load(void) {
 
 void check_quick_op() {
 	if (!enable_quicksave) return;
+	if (net_game_block_quicksave()) return; // NetPoP
 	if (need_quick_save) {
 		if ((!is_feather_fall || fixes->fix_quicksave_during_feather) && quick_save()) {
 			display_text_bottom("QUICKSAVE");
@@ -615,6 +618,7 @@ int process_key() {
 		break;
 		case SDL_SCANCODE_A | WITH_CTRL: // Ctrl+A
 			if (current_level != 15) {
+				if (net_coop_join_teammate()) break; // NetPoP
 				stop_sounds();
 				is_restart_level = 1;
 			}
@@ -868,13 +872,18 @@ void play_frame() {
 	if (fixes->fix_quicksave_during_feather && is_feather_fall >= 10 && !check_sound_playing()) {
 		play_sound(sound_39_low_weight);
 	}
+	net_coop_quiet(true); // NetPoP: falling floors do the same in every game
 	do_mobs();
+	net_coop_quiet(false);
 	process_trobs();
 	check_skel();
 	check_can_guard_see_kid();
 	// if level is restarted, return immediately
 	if (play_kid_frame()) return;
-	play_guard_frame();
+	if (net_coop_begin_guard()) { // NetPoP
+		play_guard_frame();
+		net_coop_end_guard();
+	}
 	if (0 == resurrect_time) {
 		check_sword_hurting();
 		check_sword_hurt();
@@ -1276,7 +1285,7 @@ void check_the_end() {
 		anim_tile_modif();
 		start_chompers();
 		check_fall_flo();
-		check_shadow();
+		if (!net_coop_enter_room()) check_shadow(); // NetPoP
 	}
 }
 
@@ -1712,6 +1721,7 @@ int do_paused() {
 #endif
 
 	net_game_check_race(); // NetPoP
+	net_game_wait_while_paused(); // NetPoP
 
 	word key;
 	key = 0;
@@ -1735,6 +1745,7 @@ int do_paused() {
 				check_sound_playing()) {
 			stop_sounds();
 		}
+		net_game_set_paused(true); // NetPoP
 		display_text_bottom("GAME PAUSED");
 #ifdef USE_MENU
 		if (enable_pause_menu || is_menu_shown) {
@@ -1750,6 +1761,7 @@ int do_paused() {
 				delay_ticks(1);
 			} while (! process_key());
 		}
+		net_game_set_paused(false); // NetPoP
 		erase_bottom_text(1);
 	}
 

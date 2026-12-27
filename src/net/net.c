@@ -15,13 +15,13 @@ the host answers WELCOME, or disconnects it with one of the REASON_* codes.
 #include <string.h>
 
 #define PROTOCOL_MAGIC 0x504F504Eu // "NPOP"
-#define PROTOCOL_VERSION 2
+#define PROTOCOL_VERSION 3
 
 enum { CHANNEL_UNRELIABLE = 0, CHANNEL_RELIABLE = 1, CHANNEL_COUNT = 2 };
 
 enum {
 	PKT_HELLO = 1,     // client -> host: magic, version, levels crc, name
-	PKT_WELCOME,       // host -> client: your number, room, player list
+	PKT_WELCOME,       // host -> client: your number, mode, room, player list
 	PKT_PLAYER_JOINED, // host -> clients: number, name
 	PKT_PLAYER_LEFT,   // host -> clients: number
 	PKT_STATE,         // client -> host: position. Unreliable channel
@@ -29,6 +29,9 @@ enum {
 	PKT_RACE_START,    // host -> clients: race number, level, remaining time
 	PKT_LEVEL_DONE,    // client -> host: race number, level
 	PKT_PLACE,         // host -> clients: player, level, place
+	PKT_EVENT,         // both ways: player, race number, level, type, data
+	PKT_SNAPSHOT,      // host -> client: race number, events received from you, level, shared level
+	PKT_PAUSE,         // both ways: player, paused
 };
 
 enum {
@@ -44,6 +47,8 @@ enum {
 // Launchers such as NukemNet start all games almost at once: give the host some time.
 #define CONNECT_TIMEOUT_MS 30000
 
+#define GUARD_QUEUE_SIZE 3
+
 typedef struct player_type {
 	bool active;
 	char name[NET_NAME_SIZE];
@@ -52,6 +57,10 @@ typedef struct player_type {
 	bool has_state;
 	enet_uint32 state_time;
 	uint32_t finished_levels; // one bit per level; only used by the host
+	net_guard_type guards[GUARD_QUEUE_SIZE]; // positions that arrived since the last game frame
+	int guard_count;
+	bool paused;
+	uint16_t events_received; // only used by the host
 } player_type;
 
 static ENetHost* host = NULL;
@@ -75,6 +84,18 @@ static struct {
 static net_place_type places[16];
 static int place_count = 0;
 
+static bool is_coop = false;
+static net_event_type events[512];
+static int event_count = 0;
+static uint16_t events_sent = 0; // only used by the client
+static net_snapshot_type pending_snapshot;
+static uint16_t snapshot_events; // how many of our events it includes
+static bool has_snapshot = false;
+
+static int max_players(void) {
+	return is_coop ? NET_MAX_COOP_PLAYERS : NET_MAX_PLAYERS;
+}
+
 // ---- Status messages ----
 
 static void set_status(const char* format, ...) {
@@ -92,13 +113,13 @@ static void show_room_status(void) {
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) count += players[i].active;
 	const char* hint = "";
 	if (!race.active) hint = (my_id == 0) ? " - Press any key to start" : " - Waiting for the host";
-	set_status("%s (%d/%d)%s", room_name, count, NET_MAX_PLAYERS, hint);
+	set_status("%s (%d/%d)%s", room_name, count, max_players(), hint);
 }
 
 // ---- Writing and reading packets. Numbers are always little-endian. ----
 
 typedef struct buffer_type {
-	uint8_t data[512];
+	uint8_t data[NET_SNAPSHOT_MAX + 64];
 	size_t size;
 	size_t pos;
 	bool error; // tried to read or write out of bounds
@@ -107,6 +128,11 @@ typedef struct buffer_type {
 static void put_u8(buffer_type* b, uint8_t value) {
 	if (b->size >= sizeof(b->data)) { b->error = true; return; }
 	b->data[b->size++] = value;
+}
+
+static void put_u16(buffer_type* b, uint16_t value) {
+	put_u8(b, (uint8_t)value);
+	put_u8(b, (uint8_t)(value >> 8));
 }
 
 static void put_u32(buffer_type* b, uint32_t value) {
@@ -122,6 +148,11 @@ static void put_text(buffer_type* b, const char* text) {
 static uint8_t get_u8(buffer_type* b) {
 	if (b->pos >= b->size) { b->error = true; return 0; }
 	return b->data[b->pos++];
+}
+
+static uint16_t get_u16(buffer_type* b) {
+	uint16_t low = get_u8(b);
+	return (uint16_t)(low | get_u8(b) << 8);
 }
 
 static uint32_t get_u32(buffer_type* b) {
@@ -172,6 +203,44 @@ static void put_state(buffer_type* b, const net_state_type* s) {
 	put_u8(b, (uint8_t)s->direction);
 	put_u8(b, (uint8_t)s->curr_col);
 	put_u8(b, (uint8_t)s->curr_row);
+	put_u8(b, s->alive);
+	put_u8(b, s->tick);
+	put_u8(b, s->has_guard);
+	if (!s->has_guard) return;
+	const net_guard_type* g = &s->guard;
+	const uint8_t bytes[] = {g->charid, g->x, g->y, g->frame, g->action, g->sword, g->repeat, (uint8_t)g->direction,
+		(uint8_t)g->curr_col, (uint8_t)g->curr_row, (uint8_t)g->fall_x, (uint8_t)g->fall_y, g->alive, g->hp, g->max_hp, g->color, g->skill};
+	for (size_t i = 0; i < sizeof(bytes); ++i) put_u8(b, bytes[i]);
+	put_u16(b, g->seq);
+}
+
+static bool valid_position(int frame, int action, int sword, int direction, int col, int row) {
+	return frame <= 240 && action <= 7 && sword <= 2 && (direction == 0 || direction == -1) &&
+		col >= -10 && col <= 20 && row >= -1 && row <= 3;
+}
+
+static bool get_guard(buffer_type* b, net_guard_type* g) {
+	g->charid = get_u8(b);
+	g->x = get_u8(b);
+	g->y = get_u8(b);
+	g->frame = get_u8(b);
+	g->action = get_u8(b);
+	g->sword = get_u8(b);
+	g->repeat = get_u8(b);
+	g->direction = (int8_t)get_u8(b);
+	g->curr_col = (int8_t)get_u8(b);
+	g->curr_row = (int8_t)get_u8(b);
+	g->fall_x = (int8_t)get_u8(b);
+	g->fall_y = (int8_t)get_u8(b);
+	g->alive = get_u8(b) != 0;
+	g->hp = get_u8(b);
+	g->max_hp = get_u8(b);
+	g->color = get_u8(b);
+	g->skill = get_u8(b);
+	g->seq = get_u16(b);
+	return !b->error && (g->charid == 1 || g->charid == 2 || g->charid == 4 || g->charid == 24) &&
+		valid_position(g->frame, g->action, g->sword, g->direction, g->curr_col, g->curr_row) &&
+		g->hp <= g->max_hp && g->max_hp <= 20 && g->color <= 7 && g->skill < 12;
 }
 
 // Reads a player's position. Discards it if it has impossible values, which could break the drawing code.
@@ -187,9 +256,20 @@ static void receive_state(buffer_type* b, int id) {
 	s.direction = (int8_t)get_u8(b);
 	s.curr_col = (int8_t)get_u8(b);
 	s.curr_row = (int8_t)get_u8(b);
+	s.alive = get_u8(b) != 0;
+	s.tick = get_u8(b);
+	s.has_guard = get_u8(b) != 0;
+	memset(&s.guard, 0, sizeof(s.guard));
+	if (s.has_guard && !get_guard(b, &s.guard)) return;
 	if (b->error || id < 0 || id >= NET_MAX_PLAYERS || !players[id].active) return;
-	if (s.level > 15 || s.room < 1 || s.room > 24 || s.frame > 240 || s.action > 7 || s.sword > 2) return;
-	if ((s.direction != 0 && s.direction != -1) || s.curr_col < -10 || s.curr_col > 20 || s.curr_row < -1 || s.curr_row > 3) return;
+	if (s.level > 15 || s.room < 1 || s.room > 24) return;
+	if (!valid_position(s.frame, s.action, s.sword, s.direction, s.curr_col, s.curr_row)) return;
+	player_type* p = &players[id];
+	if (!s.has_guard || (p->has_state && (p->state.room != s.room || p->state.level != s.level))) p->guard_count = 0;
+	if (s.has_guard && !(p->has_state && p->state.tick == s.tick)) {
+		if (p->guard_count == GUARD_QUEUE_SIZE) memmove(&p->guards[0], &p->guards[1], --p->guard_count * sizeof(p->guards[0]));
+		p->guards[p->guard_count++] = s.guard;
+	}
 	players[id].state = s;
 	players[id].has_state = true;
 	players[id].state_time = enet_time_get();
@@ -211,7 +291,13 @@ static void begin_race(uint8_t number, const net_race_type* info) {
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
 		players[i].finished_levels = 0;
 		players[i].has_state = false;
+		players[i].guard_count = 0;
+		players[i].paused = false;
+		players[i].events_received = 0;
 	}
+	event_count = 0;
+	events_sent = 0;
+	has_snapshot = false;
 	printf("[net] Race %d starts on level %d\n", number, info->level);
 }
 
@@ -250,6 +336,41 @@ static void host_level_finished(int id, uint8_t race_number, uint8_t level) {
 	send_to_others(&out, 0);
 }
 
+// ---- Co-op ----
+
+static void add_event(const net_event_type* event) {
+	if (event_count == (int)(sizeof(events) / sizeof(events[0]))) {
+		// Only possible if this game has been stopped for a long time. The next snapshot repairs what gets lost.
+		memmove(&events[0], &events[1], --event_count * sizeof(events[0]));
+	}
+	events[event_count++] = *event;
+}
+
+static void put_event(buffer_type* b, const net_event_type* event) {
+	put_u8(b, PKT_EVENT);
+	put_u8(b, event->player);
+	put_u8(b, race.number);
+	put_u8(b, event->level);
+	put_u8(b, event->type);
+	for (int i = 0; i < NET_EVENT_DATA_SIZE; ++i) put_u8(b, event->data[i]);
+}
+
+// Returns false if the event is malformed or belongs to another race.
+static bool get_event(buffer_type* b, net_event_type* event) {
+	event->player = get_u8(b);
+	uint8_t number = get_u8(b);
+	event->level = get_u8(b);
+	event->type = get_u8(b);
+	for (int i = 0; i < NET_EVENT_DATA_SIZE; ++i) event->data[i] = get_u8(b);
+	return !b->error && is_coop && race.active && number == race.number && event->player < NET_MAX_PLAYERS;
+}
+
+static void put_pause(buffer_type* b, int id) {
+	put_u8(b, PKT_PAUSE);
+	put_u8(b, (uint8_t)id);
+	put_u8(b, players[id].paused);
+}
+
 // ---- Host ----
 
 static int find_player(const ENetPeer* peer) {
@@ -275,6 +396,23 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 			uint8_t number = get_u8(in);
 			uint8_t level = get_u8(in);
 			if (!in->error) host_level_finished(sender, number, level);
+		} else if (type == PKT_EVENT) {
+			net_event_type event;
+			if (!get_event(in, &event)) return;
+			event.player = (uint8_t)sender; // never trust the number that the client wrote
+			++players[sender].events_received;
+			add_event(&event);
+			buffer_type out = {0};
+			put_event(&out, &event);
+			send_to_others(&out, sender);
+		} else if (type == PKT_PAUSE) {
+			get_u8(in);
+			bool paused = get_u8(in) != 0;
+			if (in->error) return;
+			players[sender].paused = paused;
+			buffer_type out = {0};
+			put_pause(&out, sender);
+			send_to_others(&out, sender);
 		}
 		return;
 	}
@@ -292,8 +430,8 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	if (crc != my_levels_crc) { enet_peer_disconnect(peer, REASON_LEVELS); return; }
 
 	int id = 0;
-	while (id < NET_MAX_PLAYERS && players[id].active) ++id;
-	if (id == NET_MAX_PLAYERS) { enet_peer_disconnect(peer, REASON_FULL); return; }
+	while (id < max_players() && players[id].active) ++id;
+	if (id == max_players()) { enet_peer_disconnect(peer, REASON_FULL); return; }
 
 	players[id].active = true;
 	players[id].peer = peer;
@@ -302,6 +440,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	buffer_type out = {0};
 	put_u8(&out, PKT_WELCOME);
 	put_u8(&out, (uint8_t)id);
+	put_u8(&out, is_coop);
 	put_text(&out, room_name);
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
 		if (!players[i].active) continue;
@@ -320,6 +459,12 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 		out = (buffer_type){0};
 		put_race(&out);
 		send_to(peer, &out);
+		for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
+			if (!players[i].paused) continue;
+			out = (buffer_type){0};
+			put_pause(&out, i);
+			send_to(peer, &out);
+		}
 	}
 
 	printf("[net] %s joined (player %d)\n", name, id);
@@ -367,6 +512,7 @@ static void client_receive(buffer_type* in) {
 		player_type new_players[NET_MAX_PLAYERS] = {0};
 		char new_room[NET_ROOM_SIZE];
 		int id = get_u8(in);
+		bool coop = get_u8(in) != 0;
 		get_text(in, new_room, sizeof(new_room));
 		while (!in->error && in->pos < in->size) {
 			int i = get_u8(in);
@@ -378,6 +524,7 @@ static void client_receive(buffer_type* in) {
 		memcpy(players, new_players, sizeof(players));
 		memcpy(room_name, new_room, sizeof(room_name));
 		my_id = id;
+		is_coop = coop;
 		enet_peer_timeout(server_peer, 0, 0, 0); // back to ENet's normal timeouts
 		printf("[net] Connected as player %d\n", my_id);
 		show_room_status();
@@ -416,6 +563,24 @@ static void client_receive(buffer_type* in) {
 		int place = get_u8(in);
 		if (in->error || id >= NET_MAX_PLAYERS || !players[id].active || level > NET_GAME_END) return;
 		add_place(id, level, place);
+	} else if (type == PKT_EVENT && my_id >= 0) {
+		net_event_type event;
+		if (get_event(in, &event) && event.player != my_id) add_event(&event);
+	} else if (type == PKT_SNAPSHOT && my_id >= 0) {
+		uint8_t number = get_u8(in);
+		uint16_t count = get_u16(in);
+		uint8_t level = get_u8(in);
+		if (in->error || !is_coop || !race.active || number != race.number || in->size - in->pos > NET_SNAPSHOT_MAX) return;
+		pending_snapshot.level = level;
+		pending_snapshot.size = (uint16_t)(in->size - in->pos);
+		memcpy(pending_snapshot.data, &in->data[in->pos], pending_snapshot.size);
+		snapshot_events = count;
+		has_snapshot = true;
+	} else if (type == PKT_PAUSE && my_id >= 0) {
+		int id = get_u8(in);
+		bool paused = get_u8(in) != 0;
+		if (in->error || id >= NET_MAX_PLAYERS || id == my_id || !players[id].active) return;
+		players[id].paused = paused;
 	}
 }
 
@@ -425,6 +590,7 @@ static void client_disconnected(uint32_t reason) {
 	my_id = -1;
 	memset(players, 0, sizeof(players));
 	memset(&race, 0, sizeof(race));
+	is_coop = false;
 	switch (reason) {
 		case REASON_FULL:     set_status("Could not join: the room is full"); break;
 		case REASON_VERSION:  set_status("Could not join: the host uses a different version of NetPoP"); break;
@@ -462,6 +628,7 @@ bool net_start(uint32_t levels_crc, char* error, int error_size) {
 			return false;
 		}
 		my_id = 0;
+		is_coop = net_config.coop;
 		players[0].active = true;
 		memcpy(players[0].name, net_config.player_name, sizeof(players[0].name));
 		memcpy(room_name, net_config.room_name, sizeof(room_name));
@@ -561,6 +728,100 @@ bool net_get_player(int id, net_state_type* state) {
 	if (enet_time_get() - players[id].state_time > STATE_TIMEOUT_MS) return false;
 	*state = players[id].state;
 	return true;
+}
+
+bool net_take_guard(int id, net_guard_type* guard) {
+	player_type* p = &players[id];
+	if (host == NULL || !p->active || p->guard_count == 0) return false;
+	*guard = p->guards[0];
+	memmove(&p->guards[0], &p->guards[1], --p->guard_count * sizeof(p->guards[0]));
+	return true;
+}
+
+const char* net_get_player_name(int id) {
+	return (id >= 0 && id < NET_MAX_PLAYERS && players[id].active) ? players[id].name : "";
+}
+
+bool net_is_coop(void) {
+	return host != NULL && my_id >= 0 && is_coop;
+}
+
+void net_send_event(const net_event_type* event) {
+	if (!net_is_coop() || !race.active) return;
+	net_event_type mine = *event;
+	mine.player = (uint8_t)my_id;
+	buffer_type out = {0};
+	put_event(&out, &mine);
+	if (my_id == 0) {
+		send_to_others(&out, 0);
+	} else {
+		++events_sent;
+		send_to(server_peer, &out);
+	}
+}
+
+bool net_take_event(int level, net_event_type* event) {
+	bool found = false;
+	int kept = 0;
+	for (int i = 0; i < event_count; ++i) {
+		if (events[i].level < level) continue;
+		if (!found && events[i].level == level) {
+			*event = events[i];
+			found = true;
+			continue;
+		}
+		events[kept++] = events[i];
+	}
+	event_count = kept;
+	return found;
+}
+
+void net_send_snapshot(const net_snapshot_type* snapshot) {
+	if (!net_is_coop() || !race.active || my_id != 0) return;
+	for (int id = 1; id < NET_MAX_PLAYERS; ++id) {
+		if (!players[id].active || players[id].peer == NULL) continue;
+		buffer_type out = {0};
+		put_u8(&out, PKT_SNAPSHOT);
+		put_u8(&out, race.number);
+		put_u16(&out, players[id].events_received);
+		put_u8(&out, snapshot->level);
+		for (int i = 0; i < snapshot->size; ++i) put_u8(&out, snapshot->data[i]);
+		send_to(players[id].peer, &out);
+	}
+}
+
+bool net_take_snapshot(net_snapshot_type* snapshot) {
+	if (!has_snapshot) return false;
+	has_snapshot = false;
+	if (snapshot_events != events_sent) return false; // too old: the next one will do
+	*snapshot = pending_snapshot;
+	return true;
+}
+
+void net_set_paused(bool paused) {
+	if (!net_is_coop() || players[my_id].paused == paused) return;
+	players[my_id].paused = paused;
+	buffer_type out = {0};
+	put_pause(&out, my_id);
+	if (my_id == 0) send_to_others(&out, 0);
+	else send_to(server_peer, &out);
+}
+
+int net_get_paused_player(void) {
+	if (!net_is_coop()) return -1;
+	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
+		if (id != my_id && players[id].active && players[id].paused) return id;
+	}
+	return -1;
+}
+
+void net_set_race_level(int level) {
+	if (level >= 1 && level <= 15) race.info.level = (uint8_t)level;
+}
+
+void net_end_race(void) {
+	race.active = false;
+	show_room_status();
 }
 
 void net_start_race(const net_race_type* info) {

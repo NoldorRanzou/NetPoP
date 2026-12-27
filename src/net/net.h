@@ -9,13 +9,42 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include <stdint.h>
 
 #define NET_MAX_PLAYERS 8
+#define NET_MAX_COOP_PLAYERS 4
 #define NET_GAME_END 16 // "level" number that means the whole game was finished
+
+// The guard of a room, sent by the player who simulates it (co-op only).
+typedef struct net_guard_type {
+	uint8_t charid, x, y, frame, action, sword, repeat;
+	int8_t direction, curr_col, curr_row, fall_x, fall_y;
+	bool alive;
+	uint8_t hp, max_hp, color, skill;
+	uint16_t seq;
+} net_guard_type;
 
 // What we need to know about a player to draw them.
 typedef struct net_state_type {
 	uint8_t level, room, x, y, frame, action, sword;
 	int8_t direction, curr_col, curr_row;
+	bool alive;
+	uint8_t tick; // changes in every game frame
+	bool has_guard; // this player simulates the guard of the room
+	net_guard_type guard;
 } net_state_type;
+
+// Something a player did to the shared level (co-op only). net_coop.c defines the types.
+#define NET_EVENT_DATA_SIZE 8
+typedef struct net_event_type {
+	uint8_t player, level, type;
+	uint8_t data[NET_EVENT_DATA_SIZE];
+} net_event_type;
+
+// The whole shared level as the host has it (co-op only).
+#define NET_SNAPSHOT_MAX 2048
+typedef struct net_snapshot_type {
+	uint8_t level;
+	uint16_t size;
+	uint8_t data[NET_SNAPSHOT_MAX];
+} net_snapshot_type;
 
 typedef struct net_race_type {
 	uint8_t level; // starting level
@@ -48,6 +77,39 @@ void net_send_state(const net_state_type* state);
 
 // Returns false if that player doesn't exist or hasn't sent a position for a while.
 bool net_get_player(int id, net_state_type* state);
+
+// Oldest guard position of that player that was not used yet. Returns false if there is none.
+bool net_take_guard(int id, net_guard_type* guard);
+
+// Name of a player, or an empty text.
+const char* net_get_player_name(int id);
+
+// Returns true if this room plays the campaign together. Only valid while net_get_race() returns true.
+bool net_is_coop(void);
+
+// Co-op: sends an event to all other players. They receive it in order and only once.
+void net_send_event(const net_event_type* event);
+
+// Co-op: returns the next event of this level. Events of earlier levels are dropped, those of later levels wait.
+bool net_take_event(int level, net_event_type* event);
+
+// Co-op, host: sends the shared level to the others.
+void net_send_snapshot(const net_snapshot_type* snapshot);
+
+// Co-op, client: returns true if there is a new snapshot which already includes everything we did.
+bool net_take_snapshot(net_snapshot_type* snapshot);
+
+// Co-op: the game stops for everyone while somebody has it paused.
+void net_set_paused(bool paused);
+
+// Returns the number of another player who has paused the game, or -1.
+int net_get_paused_player(void);
+
+// Changes the level where latecomers start.
+void net_set_race_level(int level);
+
+// Forgets the current race: the game has ended for this player.
+void net_end_race(void);
 
 // Host: starts a race for the whole room.
 void net_start_race(const net_race_type* race);

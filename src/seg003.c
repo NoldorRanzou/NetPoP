@@ -20,6 +20,7 @@ The authors of this program may be contacted at https://forum.princed.org
 
 #include "common.h"
 #include "net/net_game.h"
+#include "net/net_coop.h"
 
 // data:3D1A
 sbyte distance_mirror;
@@ -103,9 +104,12 @@ void play_level(int level_number) {
 		hitp_delta = 0;
 		Guard.charid = charid_2_guard;
 		Guard.direction = dir_56_none;
+		net_coop_quiet(true); // NetPoP
 		do_startpos();
+		net_coop_quiet(false);
 		have_sword = /*(level_number != 1)*/ (level_number == 0 || level_number >= custom->have_sword_from_level);
 		find_start_level_door();
+		net_coop_level_loaded(); // NetPoP
 		// busy waiting?
 		while (check_sound_playing() && !do_paused()) idle();
 		stop_sounds();

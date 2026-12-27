@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_coop.h"
 
 // seg007:0000
 void process_trobs() {
@@ -303,7 +304,8 @@ void animate_chomper() {
 		// and chomper is past frame 6
 		// then stop.
 		if ((trob.room != drawn_room || trob.tilepos / 10 != Kid.curr_row ||
-			(Kid.alive >= 0 && blood == 0)) && (curr_modifier & 0x7F) >= 6
+			(Kid.alive >= 0 && blood == 0)) && (curr_modifier & 0x7F) >= 6 &&
+			!(trob.room == drawn_room && net_coop_teammate_in_row(trob.room, trob.tilepos / 10)) // NetPoP
 		) {
 			trob.type = -1;
 		}
@@ -596,6 +598,7 @@ void start_anim_chomper(short room,short tilepos, byte modifier) {
 void start_anim_spike(short room,short tilepos) {
 	sbyte old_modifier = curr_room_modif[tilepos];
 	if (old_modifier <= 0) {
+		if (old_modifier != (sbyte)0xFF) net_coop_spike(room, tilepos); // NetPoP
 		if (old_modifier == 0) {
 			add_trob(room, tilepos, 1);
 			play_sound(sound_49_spikes); // spikes
@@ -676,6 +679,7 @@ void do_trigger_list(short index,short button_type) {
 // seg007:0A5A
 void add_trob(byte room,byte tilepos,sbyte type) {
 	if (trobs_count >= TROBS_MAX) {
+		if (net_coop_active()) return; // NetPoP: players in different rooms can move more things at once
 		show_dialog("Trobs Overflow");
 		return /*0*/; // added
 	}
@@ -756,6 +760,7 @@ void trigger_button(int playsound,int button_type,int modifier) {
 		// -1 means currently selected
 		modifier = curr_modifier;
 	}
+	net_coop_button(curr_room, curr_tilepos, button_type, modifier); // NetPoP
 	sbyte link_timer = get_doorlink_timer(modifier);
 	// is the event jammed?
 	if (link_timer != 0x1F) {
@@ -783,6 +788,7 @@ void died_on_button() {
 	} else {
 		curr_room_tiles[curr_tilepos] = tiles_5_stuck;
 	}
+	net_coop_tile_changed(curr_room, curr_tilepos); // NetPoP
 	trigger_button(1, button_type, modifier);
 }
 
@@ -906,6 +912,7 @@ void make_loose_fall(byte modifier) {
 	if ((curr_room_tiles[curr_tilepos] & 0x20) == 0) {
 		if ((sbyte)curr_room_modif[curr_tilepos] <= 0) {
 			curr_room_modif[curr_tilepos] = modifier;
+			net_coop_loose_floor(curr_room, curr_tilepos, modifier); // NetPoP
 			add_trob(curr_room, curr_tilepos, 0);
 			redraw_20h();
 		}
@@ -923,6 +930,7 @@ void start_chompers() {
 			if (get_curr_tile(tilepos) == tiles_18_chomper) {
 				short modifier = curr_modifier & 0x7F;
 				if (modifier == 0 || modifier >= 6) {
+					if (timing == 15) net_coop_chompers(Char.room, Char.curr_row); // NetPoP: only once per row
 					start_anim_chomper(Char.room, tilepos, timing | (curr_modifier & 0x80));
 					timing = next_chomper_timing(timing);
 				}
@@ -962,6 +970,7 @@ void do_knock(int room,int tile_row) {
 // seg007:1010
 void add_mob() {
 	if (mobs_count >= 14) {
+		if (net_coop_active()) return; // NetPoP
 		show_dialog("Mobs Overflow");
 		return /*0*/; // added
 	}

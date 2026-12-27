@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_game.h"
 
 #ifndef _MSC_VER // unistd.h does not exist in the Windows SDK.
 #include <unistd.h>
@@ -642,6 +643,7 @@ void end_sequence() {
 
 // seg001:0C94
 void expired() {
+	net_game_expired(); // NetPoP
 	if (!demo_mode) {
 		if(offscreen_surface) free_surface(offscreen_surface); // missing in original
 		offscreen_surface = NULL;

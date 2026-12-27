@@ -27,6 +27,7 @@ typedef struct net_config_type {
 	char player_name[NET_NAME_SIZE];
 	char room_name[NET_ROOM_SIZE];
 	char levelset_path[NET_PATH_SIZE]; // empty = original levels
+	bool coop; // -mode coop. Only the host's choice counts
 } net_config_type;
 
 extern net_config_type net_config;

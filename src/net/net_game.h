@@ -36,6 +36,19 @@ void net_game_check_race(void);
 #define NET_GAME_END 16
 void net_game_level_finished(int level);
 
+// Called when the 60 minutes are over.
+void net_game_expired(void);
+
+// Returns true if a quicksave or quickload was requested but we are in a room: it would only change our own game.
+bool net_game_block_quicksave(void);
+
+// Co-op: while somebody has the game paused, nobody can go on.
+void net_game_set_paused(bool paused);
+void net_game_wait_while_paused(void);
+
+// Shows a notice in the bottom line. The name is shortened if it doesn't fit.
+void net_game_show_message(const char* name, const char* text);
+
 // Opens the -levelset file, or returns NULL if that option was not used.
 // It must be opened after LEVELS.DAT: the last one opened takes precedence,
 // and any levels it lacks are taken from the original ones.

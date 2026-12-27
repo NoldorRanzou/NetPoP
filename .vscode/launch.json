@@ -16,11 +16,25 @@
             "preLaunchTask": "Build game"
         },
         {
-            "name": "Create room (host)",
+            "name": "Create race room (host)",
             "type": "cppdbg",
             "request": "launch",
             "program": "${workspaceFolder}/NetPoP.exe",
             "args": ["-host", "27015", "-name", "Host", "-room", "My room"],
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                { "name": "PATH", "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}" }
+            ],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe",
+            "preLaunchTask": "Build game"
+        },
+        {
+            "name": "Create co-op room (host)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/NetPoP.exe",
+            "args": ["-host", "27015", "-name", "Host", "-room", "My room", "-mode", "coop"],
             "cwd": "${workspaceFolder}",
             "environment": [
                 { "name": "PATH", "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}" }

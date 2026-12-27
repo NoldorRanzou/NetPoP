@@ -83,8 +83,9 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 		bool is_name = strcmp(option, "-name") == 0;
 		bool is_room = strcmp(option, "-room") == 0;
 		bool is_levelset = strcmp(option, "-levelset") == 0;
+		bool is_mode = strcmp(option, "-mode") == 0;
 
-		if (!is_connect && !is_name && !is_room && !is_levelset) {
+		if (!is_connect && !is_name && !is_room && !is_levelset && !is_mode) {
 			argv[kept++] = argv[i]; // not ours: leave it for SDLPoP
 			continue;
 		}
@@ -102,6 +103,12 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 			copy_name(net_config.player_name, sizeof(net_config.player_name), value);
 		} else if (is_room) {
 			copy_name(net_config.room_name, sizeof(net_config.room_name), value);
+		} else if (is_mode) {
+			net_config.coop = strcmp(value, "coop") == 0;
+			if (!net_config.coop && strcmp(value, "race") != 0) {
+				snprintf(error, error_size, "The mode \"%.100s\" is not valid. Use \"race\" or \"coop\".", value);
+				return false;
+			}
 		} else {
 			ok = copy_text(net_config.levelset_path, sizeof(net_config.levelset_path), value);
 		}
