@@ -15,8 +15,9 @@ int main(int argc, char** argv) {
 	char error[256] = "";
 	char* options[] = {argv[0], "-connect", argv[1], "-name", argv[2], NULL};
 	int count = 5;
-	unsigned crc = strtoul(getenv("LEVELS_CRC") ? getenv("LEVELS_CRC") : "70A84450", NULL, 16);
-	if (!net_cli_parse(&count, options, error, sizeof(error)) || !net_start(crc, error, sizeof(error))) {
+	static net_levels_type levels;
+	levels.crc = strtoul(getenv("LEVELS_CRC") ? getenv("LEVELS_CRC") : "70A84450", NULL, 16);
+	if (!net_cli_parse(&count, options, error, sizeof(error)) || !net_start(&levels, error, sizeof(error))) {
 		printf("%s\n", error);
 		return 1;
 	}

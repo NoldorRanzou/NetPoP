@@ -20,6 +20,7 @@ The authors of this program may be contacted at https://forum.princed.org
 
 #include "common.h"
 #include "net/net_coop.h"
+#include "net/net_dm.h"
 
 // These were moved to custom_options_type.
 /*
@@ -993,6 +994,7 @@ void check_sword_hurt() {
 
 // seg002:0D1A
 void check_sword_hurting() {
+	if (net_dm_active()) return; // NetPoP: net_dm.c does it
 	short kid_frame = Kid.frame;
 	// frames 217..228: go up on stairs
 	if (kid_frame != 0 && (kid_frame < frame_219_exit_stairs_3 || kid_frame >= 229)) {

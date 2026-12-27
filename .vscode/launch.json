@@ -44,6 +44,20 @@
             "preLaunchTask": "Build game"
         },
         {
+            "name": "Create deathmatch room (host)",
+            "type": "cppdbg",
+            "request": "launch",
+            "program": "${workspaceFolder}/NetPoP.exe",
+            "args": ["-host", "27015", "-name", "Host", "-room", "My room", "-mode", "deathmatch"],
+            "cwd": "${workspaceFolder}",
+            "environment": [
+                { "name": "PATH", "value": "C:\\msys64\\ucrt64\\bin;${env:PATH}" }
+            ],
+            "MIMode": "gdb",
+            "miDebuggerPath": "C:\\msys64\\ucrt64\\bin\\gdb.exe",
+            "preLaunchTask": "Build game"
+        },
+        {
             "name": "Join the room on this PC",
             "type": "cppdbg",
             "request": "launch",

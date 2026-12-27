@@ -9,9 +9,10 @@ Each guard is simulated by one of the players in its room; the others in that ro
 #ifndef NET_COOP_H
 #define NET_COOP_H
 
+#include "../common.h"
 #include "net.h"
 
-// Returns true while playing a level in co-op mode. All other functions do nothing if it returns false.
+// Returns true while playing a level in a mode that shares it: co-op or deathmatch. All other functions do nothing if it returns false.
 bool net_coop_active(void);
 
 // Called when a level has just been loaded and the Prince is in his starting place.
@@ -70,5 +71,21 @@ void net_coop_guard_was_parried(void);
 
 // If the local player has hit a remote guard, sends the hit and returns true.
 bool net_coop_send_guard_hit(void);
+
+// ---- Used by net_dm.c ----
+
+typedef struct net_coop_place_type {
+	byte room, x;
+	sbyte direction, curr_col, curr_row;
+} net_coop_place_type;
+
+void net_coop_send(int type, int size, const byte* data);
+bool net_coop_is_safe_tile(int room, int col, int row);
+void net_coop_place_kid(const net_coop_place_type* place);  // only changes his position
+void net_coop_put_kid_at(const net_coop_place_type* place); // also enters the room
+void net_coop_set_tile(int room, int tilepos, int tile, int modifier);
+const level_type* net_coop_get_original_level(void);
+void net_coop_show_guard(const net_guard_type* g, bool first_time);
+void net_coop_remove_guard(void);
 
 #endif

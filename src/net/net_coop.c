@@ -4,6 +4,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 */
 #include "../common.h"
 #include "net_coop.h"
+#include "net_dm.h"
 #include "net_game.h"
 
 #define RESPAWN_FRAMES 36       // 3 seconds
@@ -29,11 +30,6 @@ enum {
 	EV_GAME_END,
 };
 
-typedef struct place_type {
-	byte room, x;
-	sbyte direction, curr_col, curr_row;
-} place_type;
-
 static bool level_ready = false;
 static int quiet_count = 0;
 static int level_frames;
@@ -42,14 +38,14 @@ static bool next_level_sent;
 static bool want_teammate;
 static bool check_if_late;
 static level_type original_level;
-static place_type safe_places[NET_MAX_PLAYERS]; // last safe place of each player. room = 0: none yet
+static net_coop_place_type safe_places[NET_MAX_PLAYERS]; // last safe place of each player. room = 0: none yet
 
 static bool guard_is_remote = false;
 static int guard_player; // who simulates the guard, if it is remote
 static bool guard_is_new; // a new position has arrived in this frame
 
 bool net_coop_active(void) {
-	return level_ready && net_is_coop() && net_get_race(NULL);
+	return level_ready && net_shares_level() && net_get_race(NULL);
 }
 
 static bool get_teammate(int id, net_state_type* state) {
@@ -71,7 +67,7 @@ bool net_coop_teammate_in_room(int room) {
 
 // ---- Sending ----
 
-static void send_event(int type, int size, const byte* data) {
+void net_coop_send(int type, int size, const byte* data) {
 	if (!net_coop_active() || quiet_count > 0) return;
 	net_event_type event = {.level = (byte)current_level, .type = (byte)type};
 	if (size > 0) memcpy(event.data, data, size);
@@ -80,7 +76,7 @@ static void send_event(int type, int size, const byte* data) {
 
 #define SEND(type, ...) do { \
 	const byte data_[] = {__VA_ARGS__}; \
-	send_event(type, sizeof(data_), data_); \
+	net_coop_send(type, sizeof(data_), data_); \
 } while (0)
 
 void net_coop_quiet(bool quiet) {
@@ -123,15 +119,15 @@ void net_coop_tile_changed(int room, int tilepos) {
 }
 
 void net_coop_got_sword(void) {
-	send_event(EV_SWORD, 0, NULL);
+	net_coop_send(EV_SWORD, 0, NULL);
 }
 
 void net_coop_united_with_shadow(void) {
-	send_event(EV_UNITED, 0, NULL);
+	net_coop_send(EV_UNITED, 0, NULL);
 }
 
 void net_coop_jaffar_died(void) {
-	send_event(EV_JAFFAR_DIED, 0, NULL);
+	net_coop_send(EV_JAFFAR_DIED, 0, NULL);
 }
 
 void net_coop_guard_saved(int room) {
@@ -143,7 +139,7 @@ void net_coop_guard_saved(int room) {
 
 void net_coop_game_finished(void) {
 	if (!net_coop_active()) return;
-	send_event(EV_GAME_END, 0, NULL);
+	net_coop_send(EV_GAME_END, 0, NULL);
 	net_end_race();
 }
 
@@ -154,13 +150,13 @@ static void show_guard_colors(void) {
 	set_chtab_palette(chtab_addrs[id_chtab_5_guard], &guard_palettes[0x30 * curr_guard_color - 0x30], 0x10);
 }
 
-static void remove_guard(void) {
+void net_coop_remove_guard(void) {
 	draw_guard_hp(0, guardhp_curr);
 	Guard.direction = dir_56_none;
 	guardhp_curr = 0;
 }
 
-static void show_remote_guard(const net_guard_type* g, bool first_time) {
+void net_coop_show_guard(const net_guard_type* g, bool first_time) {
 	bool was_alive = !first_time && Guard.alive < 0;
 	Guard.charid = g->charid;
 	Guard.room = (byte)drawn_room;
@@ -197,6 +193,7 @@ static void show_remote_guard(const net_guard_type* g, bool first_time) {
 	}
 }
 
+// In a deathmatch the "guard" is another player, whom we only see.
 // Finds who simulates the guard of the room we are in, or returns -1.
 static int find_guard_player(net_state_type* state) {
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
@@ -211,12 +208,13 @@ static void follow_remote_guard(int id, const net_state_type* state) {
 	guard_player = id;
 	guard_is_new = true;
 	while (net_take_guard(id, &guard)) {} // only the newest position matters now
-	show_remote_guard(&guard, true);
+	net_coop_show_guard(&guard, true);
 }
 
 bool net_coop_enter_room(void) {
 	guard_is_remote = false;
 	if (!net_coop_active()) return false;
+	if (net_is_deathmatch()) return true;
 	net_state_type state;
 	int id = find_guard_player(&state);
 	if (id < 0) return false;
@@ -227,9 +225,9 @@ bool net_coop_enter_room(void) {
 
 bool net_coop_leave_room(void) {
 	if (!net_coop_active()) return false;
-	if (guard_is_remote) {
+	if (guard_is_remote || net_is_deathmatch()) {
 		guard_is_remote = false;
-		remove_guard();
+		net_coop_remove_guard();
 		return true;
 	}
 	if (Guard.direction == dir_56_none) return false;
@@ -254,14 +252,14 @@ static void sync_guard(void) {
 			follow_remote_guard(id, &state);
 		} else if (net_take_guard(id, &guard)) {
 			guard_is_new = true;
-			show_remote_guard(&guard, false);
+			net_coop_show_guard(&guard, false);
 		}
 		return;
 	}
 	// Nobody simulates it anymore. If that player is still here, the guard is gone. Otherwise, we go on with it.
 	guard_is_remote = false;
 	if (get_teammate(guard_player, &state) && state.room == drawn_room) {
-		remove_guard();
+		net_coop_remove_guard();
 	} else {
 		justblocked = 0;
 		guard_refrac = 0;
@@ -269,7 +267,7 @@ static void sync_guard(void) {
 }
 
 bool net_coop_guard_is_remote(void) {
-	return guard_is_remote && net_coop_active();
+	return net_coop_active() && (guard_is_remote || net_is_deathmatch());
 }
 
 static bool is_swapped = false;
@@ -283,7 +281,7 @@ static int get_distance_to_guard(int x, int row) {
 bool net_coop_begin_guard(void) {
 	static int target = -1;
 	if (!net_coop_active()) return true;
-	if (guard_is_remote) return false;
+	if (guard_is_remote || net_is_deathmatch()) return false;
 	// The shadow and the mouse only care about the player who met them.
 	if (Guard.direction == dir_56_none || Guard.charid == charid_1_shadow || Guard.charid == charid_24_mouse) return true;
 
@@ -376,7 +374,7 @@ static bool valid_sequence(int seq) {
 
 // ---- Coming back after dying ----
 
-static bool is_safe_tile(int room, int col, int row) {
+bool net_coop_is_safe_tile(int room, int col, int row) {
 	if (room < 1 || room > ROOMCOUNT || col < 0 || col > 9 || row < 0 || row > 2) return false;
 	switch (level.fg[(room - 1) * 30 + row * 10 + col] & 0x1F) {
 		case tiles_1_floor:
@@ -394,26 +392,26 @@ static bool is_safe_tile(int room, int col, int row) {
 	}
 }
 
-static bool is_safe_place(const place_type* place) {
-	return place->room != 0 && is_safe_tile(place->room, place->curr_col, place->curr_row);
+static bool is_safe_place(const net_coop_place_type* place) {
+	return place->room != 0 && net_coop_is_safe_tile(place->room, place->curr_col, place->curr_row);
 }
 
 static void remember_safe_places(void) {
 	bool guard_is_near = Guard.direction != dir_56_none && Guard.alive < 0 && Guard.curr_row == Kid.curr_row;
 	if (Kid.alive < 0 && Kid.frame == frame_15_stand && Kid.room == drawn_room && !guard_is_near &&
-			is_safe_tile(Kid.room, Kid.curr_col, Kid.curr_row)) {
-		safe_places[net_get_my_id()] = (place_type){Kid.room, Kid.x, Kid.direction, Kid.curr_col, Kid.curr_row};
+			net_coop_is_safe_tile(Kid.room, Kid.curr_col, Kid.curr_row)) {
+		safe_places[net_get_my_id()] = (net_coop_place_type){Kid.room, Kid.x, Kid.direction, Kid.curr_col, Kid.curr_row};
 	}
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
 		net_state_type s;
-		if (get_teammate(id, &s) && s.alive && s.frame == frame_15_stand && is_safe_tile(s.room, s.curr_col, s.curr_row)) {
-			safe_places[id] = (place_type){s.room, s.x, s.direction, s.curr_col, s.curr_row};
+		if (get_teammate(id, &s) && s.alive && s.frame == frame_15_stand && net_coop_is_safe_tile(s.room, s.curr_col, s.curr_row)) {
+			safe_places[id] = (net_coop_place_type){s.room, s.x, s.direction, s.curr_col, s.curr_row};
 		}
 	}
 }
 
 // Finds a safe place next to a living teammate. Repeated calls go through all teammates.
-static bool find_teammate_place(place_type* place) {
+static bool find_teammate_place(net_coop_place_type* place) {
 	static int last_id = 0;
 	for (int i = 1; i <= NET_MAX_PLAYERS; ++i) {
 		int id = (last_id + i) % NET_MAX_PLAYERS;
@@ -426,13 +424,7 @@ static bool find_teammate_place(place_type* place) {
 	return false;
 }
 
-static void put_kid_at(const place_type* place) {
-	bool same_room = place->room == drawn_room;
-	stop_sounds();
-	if (!same_room) {
-		Kid.room = place->room; // net_coop_leave_room() looks at the destination
-		if (!net_coop_leave_room()) leave_guard();
-	}
+void net_coop_place_kid(const net_coop_place_type* place) {
 	loadkid();
 	Char.charid = charid_0_kid;
 	Char.room = place->room;
@@ -463,6 +455,16 @@ static void put_kid_at(const place_type* place) {
 	}
 	clear_coll_rooms();
 	clear_saved_ctrl();
+}
+
+static void put_kid_at(const net_coop_place_type* place) {
+	bool same_room = place->room == drawn_room;
+	stop_sounds();
+	if (!same_room) {
+		Kid.room = place->room; // net_coop_leave_room() looks at the destination
+		if (!net_coop_leave_room()) leave_guard();
+	}
+	net_coop_place_kid(place);
 	if (same_room) {
 		need_full_redraw = 1;
 	} else {
@@ -471,8 +473,12 @@ static void put_kid_at(const place_type* place) {
 	}
 }
 
+void net_coop_put_kid_at(const net_coop_place_type* place) {
+	put_kid_at(place);
+}
+
 static void respawn(void) {
-	place_type place = safe_places[net_get_my_id()];
+	net_coop_place_type place = safe_places[net_get_my_id()];
 	if (!is_safe_place(&place) && !find_teammate_place(&place)) {
 		place.room = level.start_room;
 		place.curr_col = level.start_pos % SCREEN_TILECOUNTX;
@@ -490,12 +496,13 @@ static void respawn(void) {
 
 bool net_coop_join_teammate(void) {
 	if (!net_coop_active()) return false;
-	want_teammate = true; // done in the next tick, because now we are in the middle of a frame
+	if (net_is_deathmatch()) net_dm_give_up();
+	else want_teammate = true; // done in the next tick, because now we are in the middle of a frame
 	return true;
 }
 
 static void go_to_teammate(void) {
-	place_type place;
+	net_coop_place_type place;
 	want_teammate = false;
 	if (next_level != current_level) return;
 	if (!find_teammate_place(&place)) {
@@ -521,6 +528,18 @@ static void redraw_tile(int room, int tilepos) {
 	redraw_tile_height();
 }
 
+void net_coop_set_tile(int room, int tilepos, int tile, int modifier) {
+	get_room_address(room);
+	curr_room_tiles[tilepos] = (byte)tile;
+	curr_room_modif[tilepos] = (byte)modifier;
+	redraw_tile(room, tilepos);
+	if (room == drawn_room && (tile & 0x1F) == tiles_10_potion) start_anim_potion((short)room, (short)tilepos);
+}
+
+const level_type* net_coop_get_original_level(void) {
+	return &original_level;
+}
+
 static void go_to_next_level(int new_level, int player) {
 	if (new_level != current_level + 1 || next_level != current_level) return;
 	next_level = (word)new_level;
@@ -538,6 +557,15 @@ static void apply_event(const net_event_type* event) {
 	const byte* data = event->data;
 	int room = data[0];
 	int tilepos = data[1];
+	if (event->type >= NET_DM_FIRST_EVENT) {
+		// Unlike changes in the level, these events have answers, which must be sent.
+		int saved_count = quiet_count;
+		quiet_count = 0;
+		if (net_is_deathmatch()) net_dm_apply_event(event);
+		quiet_count = saved_count;
+		return;
+	}
+	if (net_is_deathmatch() && event->type > EV_TILE) return; // only what happens to the tiles is the same
 	bool has_room = event->type <= EV_GUARD_PARRIED;
 	bool has_tile = event->type <= EV_SPIKE || event->type == EV_TILE;
 	if (has_room && (room < 1 || room > ROOMCOUNT)) return;
@@ -569,9 +597,7 @@ static void apply_event(const net_event_type* event) {
 			}
 			break;
 		case EV_TILE:
-			curr_room_tiles[tilepos] = data[2];
-			curr_room_modif[tilepos] = data[3];
-			redraw_tile(room, tilepos);
+			net_coop_set_tile(room, tilepos, data[2], data[3]);
 			break;
 		case EV_GUARD_SAVED: {
 			int i = room - 1;
@@ -618,7 +644,7 @@ static void apply_event(const net_event_type* event) {
 			add_life();
 			hitp_curr = hitp_max; // do_delta_hp() has already been called in this frame
 			united_with_shadow = 42;
-			if (!guard_is_remote && Guard.direction != dir_56_none && Guard.charid == charid_1_shadow) remove_guard();
+			if (!guard_is_remote && Guard.direction != dir_56_none && Guard.charid == charid_1_shadow) net_coop_remove_guard();
 			break;
 		case EV_JAFFAR_DIED:
 			if (leveldoor_open != 0) return;
@@ -648,6 +674,7 @@ typedef struct snapshot_type {
 	byte guards[7][ROOMCOUNT];
 	byte trobs_count;
 	trob_type trobs[TROBS_MAX];
+	net_dm_status_type deathmatch;
 } snapshot_type;
 SDL_COMPILE_TIME_ASSERT(snapshot_size, sizeof(snapshot_type) <= NET_SNAPSHOT_MAX);
 
@@ -667,6 +694,7 @@ static void send_snapshot(void) {
 	for (int i = 0; i < 7; ++i) memcpy(s.guards[i], guard_arrays[i], ROOMCOUNT);
 	s.trobs_count = (byte)trobs_count;
 	memcpy(s.trobs, trobs, sizeof(s.trobs));
+	if (net_is_deathmatch()) net_dm_get_status(&s.deathmatch);
 	packet.level = (byte)current_level;
 	packet.size = sizeof(s);
 	memcpy(packet.data, &s, sizeof(s));
@@ -701,6 +729,10 @@ static void apply_snapshot(const snapshot_type* s) {
 			need_full_redraw = 1;
 		}
 	}
+	if (net_is_deathmatch()) {
+		net_dm_set_status(&s->deathmatch);
+		return;
+	}
 	for (int room = 1; room <= ROOMCOUNT; ++room) {
 		if (room == drawn_room || net_coop_teammate_in_room(room)) continue;
 		int seq = s->guards[3][room - 1] | s->guards[5][room - 1] << 8;
@@ -734,9 +766,15 @@ void net_coop_level_loaded(void) {
 	check_if_late = net_get_my_id() > 0;
 	guard_is_remote = false;
 	is_swapped = false;
+	bool deathmatch = net_coop_active() && net_is_deathmatch();
+	if (deathmatch) net_dm_before_level();
 	original_level = level;
 	memset(safe_places, 0, sizeof(safe_places));
 	if (!net_coop_active()) return;
+	if (deathmatch) {
+		net_dm_level_loaded();
+		return;
+	}
 	if (hitp_curr == 0) hitp_curr = hitp_max; // died just before going to the next level without a pause
 	net_set_race_level(current_level);
 }
@@ -754,6 +792,10 @@ void net_coop_tick(void) {
 		apply_snapshot(&snapshot);
 	}
 
+	if (net_is_deathmatch()) {
+		net_dm_tick();
+		return;
+	}
 	sync_guard();
 	remember_safe_places();
 	if (Kid.alive >= 0) {
@@ -777,6 +819,10 @@ void net_coop_fill_state(net_state_type* state) {
 	if (state->room == 0) { // fell out of the level
 		state->room = (byte)drawn_room;
 		state->y = 250;
+	}
+	if (net_is_deathmatch()) {
+		net_dm_fill_state(state);
+		return;
 	}
 	state->has_guard = simulates_guard_of(Kid.room == 0 ? drawn_room : Kid.room);
 	if (!state->has_guard) return;

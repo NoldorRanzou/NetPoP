@@ -20,6 +20,12 @@ typedef enum net_mode_type {
 	NET_MODE_CLIENT, // -connect
 } net_mode_type;
 
+typedef enum net_game_mode_type {
+	NET_GAME_RACE,
+	NET_GAME_COOP,
+	NET_GAME_DEATHMATCH,
+} net_game_mode_type;
+
 typedef struct net_config_type {
 	net_mode_type mode;
 	uint16_t port;
@@ -27,7 +33,10 @@ typedef struct net_config_type {
 	char player_name[NET_NAME_SIZE];
 	char room_name[NET_ROOM_SIZE];
 	char levelset_path[NET_PATH_SIZE]; // empty = original levels
-	bool coop; // -mode coop. Only the host's choice counts
+	// Only the host's choices count:
+	net_game_mode_type game_mode; // -mode
+	int kills;   // -kills: a deathmatch ends when somebody gets this many
+	int minutes; // -minutes: longest duration of a deathmatch
 } net_config_type;
 
 extern net_config_type net_config;

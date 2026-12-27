@@ -6,10 +6,12 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net.h"
 #include "net_cli.h"
 #include "net_coop.h"
+#include "net_dm.h"
 #include "net_game.h"
 
 #define FIRST_LEVEL_RESOURCE 2000
-#define LEVEL_RESOURCE_COUNT 16
+#define LEVEL_RESOURCE_COUNT NET_LEVEL_COUNT
+#define DEFAULT_ARENA "levels/arena1.dat"
 
 static void fail(const char* message) {
 	fprintf(stderr, "NetPoP: %s\n", message);
@@ -45,8 +47,10 @@ static uint32_t crc32_add(uint32_t crc, const byte* data, int size) {
 	return crc;
 }
 
-// Calculates a fingerprint of the levels as the game loads them, whether from a .DAT file or from a folder.
-static uint32_t get_levels_crc(void) {
+static net_levels_type my_levels;
+
+// Reads the levels as the game loads them, whether from a .DAT file or from a folder, and calculates their fingerprint.
+static void read_levels(void) {
 	uint32_t crc = 0xFFFFFFFFu;
 	for (int i = 0; i < LEVEL_RESOURCE_COUNT; ++i) {
 		int size = 0;
@@ -55,10 +59,47 @@ static uint32_t get_levels_crc(void) {
 		byte number = (byte)i;
 		if (data == NULL) continue;
 		crc = crc32_add(crc, &number, 1);
-		crc = crc32_add(crc, data, MIN(size, (int)sizeof(level_type)));
+		size = MIN(size, NET_LEVEL_SIZE);
+		crc = crc32_add(crc, data, size);
+		memcpy(my_levels.data[i], data, size);
+		my_levels.sizes[i] = (uint16_t)size;
 		free(data);
 	}
-	return ~crc;
+	my_levels.crc = ~crc;
+}
+
+bool net_game_load_host_level(int number) {
+	static byte data[NET_LEVEL_SIZE];
+	int size = net_get_host_level(number, data);
+	if (size == 0) return false;
+	memset(&level, 0, sizeof(level));
+	memcpy(&level, data, size);
+	// It comes from another computer: impossible values must not break the game.
+	if (level.start_room < 1 || level.start_room > ROOMCOUNT) level.start_room = 1;
+	if (level.start_pos >= 30) level.start_pos = 0;
+	if (level.start_dir != dir_0_right) level.start_dir = dir_FF_left;
+	for (int i = 0; i < 720; ++i) {
+		if ((level.fg[i] & 0x1F) == 31) level.fg[i] = tiles_0_empty;
+	}
+	for (int i = 0; i < 256; ++i) {
+		int room = (level.doorlinks1[i] & 0x60) >> 5 | (level.doorlinks2[i] & 0xE0) >> 3;
+		if (room < 1 || room > ROOMCOUNT) {
+			level.doorlinks1[i] = (level.doorlinks1[i] & 0x80) | 1 << 5; // room 1, tile 0
+			level.doorlinks2[i] = 0;
+		} else if ((level.doorlinks1[i] & 0x1F) >= 30) {
+			level.doorlinks1[i] &= 0xE0;
+		}
+	}
+	for (int i = 0; i < ROOMCOUNT; ++i) {
+		byte* links = (byte*)&level.roomlinks[i];
+		for (int j = 0; j < 4; ++j) {
+			if (links[j] > ROOMCOUNT) links[j] = 0;
+		}
+		if (level.guards_dir[i] != (byte)dir_0_right) level.guards_dir[i] = (byte)dir_FF_left;
+		if (level.guards_skill[i] >= NUM_GUARD_SKILLS) level.guards_skill[i] = 3;
+		if ((level.guards_color[i] & 0x0F) > 7) level.guards_color[i] = 0;
+	}
+	return true;
 }
 
 bool net_game_is_online(void) {
@@ -67,19 +108,22 @@ bool net_game_is_online(void) {
 
 void net_game_start(void) {
 	char error[256];
+	if (net_config.mode == NET_MODE_HOST && net_config.game_mode == NET_GAME_DEATHMATCH && net_config.levelset_path[0] == '\0') {
+		snprintf(net_config.levelset_path, sizeof(net_config.levelset_path), "%s", locate_file(DEFAULT_ARENA));
+	}
 	dat_type* original = open_dat("LEVELS.DAT", 0);
 	dat_type* custom = net_game_open_levelset();
 	if (custom != NULL && !has_any_level(custom)) {
 		snprintf(error, sizeof(error), "\"%s\" does not exist or is not a level file.", net_config.levelset_path);
 		fail(error);
 	}
-	uint32_t crc = get_levels_crc();
+	read_levels();
 	if (custom != NULL) close_dat(custom);
 	close_dat(original);
 
 	if (net_config.mode == NET_MODE_OFF) return;
-	printf("[net] Levels fingerprint: %08X\n", crc);
-	if (!net_start(crc, error, sizeof(error))) fail(error);
+	printf("[net] Levels fingerprint: %08X\n", my_levels.crc);
+	if (!net_start(&my_levels, error, sizeof(error))) fail(error);
 	atexit(net_shutdown);
 	net_game_update();
 }
@@ -104,11 +148,7 @@ void net_game_update(void) {
 
 static bool clock_pending = false; // the next new game must use the race clock
 
-static void start_race_here(void) {
-	net_race_type race;
-	if (!net_get_race(&race)) return;
-	clock_pending = true;
-	start_level = race.level;
+static void prepare_start(void) {
 	dont_reset_time = 0;
 	need_quotes = 0;
 #ifdef USE_MENU
@@ -120,10 +160,23 @@ static void start_race_here(void) {
 		is_global_fading = 0;
 	}
 #endif
+}
+
+static void start_race_here(void) {
+	net_race_type race;
+	if (!net_get_race(&race)) return;
+	clock_pending = true;
+	start_level = race.level;
+	prepare_start();
 	start_game(); // doesn't return
 }
 
 void net_game_check_race(void) {
+	if (net_dm_active() && net_dm_take_restart()) {
+		start_level = current_level;
+		prepare_start();
+		start_game(); // doesn't return
+	}
 	if (net_config.mode == NET_MODE_CLIENT && net_take_race_start()) start_race_here();
 }
 
@@ -135,6 +188,10 @@ bool net_game_may_start(void) {
 
 void net_game_new_game(int level) {
 	if (net_config.mode == NET_MODE_HOST && level > 0 && !demo_mode) {
+		if (net_config.game_mode == NET_GAME_DEATHMATCH) {
+			rem_min = (short)net_dm_get_minutes();
+			rem_tick = 719;
+		}
 		net_race_type race = {.level = (uint8_t)level, .minutes = rem_min, .ticks = rem_tick};
 		net_start_race(&race);
 	}
@@ -144,14 +201,15 @@ void net_game_new_game(int level) {
 		if (net_get_race(&race)) {
 			rem_min = (short)race.minutes;
 			rem_tick = (word)race.ticks;
+			if (rem_min == 1 && rem_tick < 48) rem_tick = 48; // time to load the level
 		}
 	}
 }
 
 void net_game_level_finished(int level) {
 	if (net_config.mode == NET_MODE_OFF || level == 0) return; // level 0 is the demo
-	if (net_is_coop()) {
-		if (level == NET_GAME_END) net_coop_game_finished();
+	if (net_shares_level()) {
+		if (level == NET_GAME_END && !net_is_deathmatch()) net_coop_game_finished();
 	} else {
 		net_send_level_finished(level);
 	}
@@ -159,7 +217,7 @@ void net_game_level_finished(int level) {
 }
 
 // The game font only has English characters: replace accented letters with plain ones.
-static void copy_name_for_game(char* dst, int size, const char* src) {
+void net_game_copy_name(char* dst, int size, const char* src) {
 	static const char from[] = "áéíóúüñÁÉÍÓÚÜÑ"; // two bytes each
 	static const char to[] = "aeiouunAEIOUUN";
 	int length = 0;
@@ -179,10 +237,14 @@ static void copy_name_for_game(char* dst, int size, const char* src) {
 	dst[length] = '\0';
 }
 
+const char* net_game_get_name(int id) {
+	return id == net_get_my_id() ? net_config.player_name : net_get_player_name(id);
+}
+
 void net_game_show_message(const char* name, const char* rest) {
 	char short_name[17];
 	char text[80];
-	copy_name_for_game(short_name, sizeof(short_name), name);
+	net_game_copy_name(short_name, sizeof(short_name), name);
 	// If the notice doesn't fit in the bottom line, SDLPoP would only show its end: shorten the name until it fits.
 	int length = (int)strlen(short_name);
 	do {
@@ -231,7 +293,9 @@ void net_game_tick(void) {
 		.direction = Kid.direction,
 		.curr_col = Kid.curr_col,
 		.curr_row = Kid.curr_row,
-		.alive = Kid.alive < 0,
+		.alive = Kid.alive < 0 && hitp_curr > 0,
+		.hp = (uint8_t)MIN(hitp_curr, 20),
+		.max_hp = (uint8_t)MIN(hitp_max, 20),
 		.tick = ++tick,
 	};
 	if (coop) net_coop_fill_state(&state);
@@ -258,6 +322,14 @@ bool net_game_block_quicksave(void) {
 
 void net_game_set_paused(bool paused) {
 	if (net_config.mode == NET_MODE_OFF) return;
+	if (net_dm_active() && paused != is_stopped) {
+		net_dm_set_paused(paused);
+		if (paused) { // the others stop seeing us at once
+			last_state.effects |= NET_EFFECT_AWAY;
+			last_state_time = SDL_GetTicks();
+			if (last_state.room != 0) net_send_state(&last_state);
+		}
+	}
 	is_stopped = paused;
 	net_set_paused(paused);
 	net_game_update();
@@ -352,6 +424,15 @@ typedef struct tile_area_type {
 static const tile_area_type empty_area = {99, -1, 99};
 static tile_area_type previous_areas[NET_MAX_PLAYERS];
 
+void net_game_draw_color_sample(const rect_type* rect, int player) {
+	SDL_Rect dest;
+	rect_to_sdlrect(rect, &dest);
+	const SDL_Color* color = &tunic_colors[player][0];
+	SDL_FillRect(current_target_surface, &dest, SDL_MapRGBA(current_target_surface->format, color->r, color->g, color->b, 255));
+}
+
+static int previous_hp[NET_MAX_PLAYERS];
+
 static void draw_player(int id, const net_state_type* state) {
 	memset(&Char, 0, sizeof(Char));
 	Char.frame = state->frame;
@@ -383,7 +464,10 @@ static void draw_player(int id, const net_state_type* state) {
 	previous_areas[id].col_right = prev_char_col_right;
 	previous_areas[id].col_left = prev_char_col_left;
 	obj_chtab = id_chtab_10_net_players + id;
-	add_objtable(2); // drawn the same way as a guard
+	int look = net_dm_get_player_look(state);
+	add_objtable(look != 0 ? look : 2); // 2: drawn the same way as a guard
+	if (state->hp < previous_hp[id]) draw_hurt_splash();
+	previous_hp[id] = state->hp;
 	add_sword_to_objtable();
 }
 
@@ -406,6 +490,7 @@ void net_game_draw_players(void) {
 			draw_player(id, &state);
 		} else {
 			previous_areas[id] = empty_area;
+			previous_hp[id] = 0;
 		}
 	}
 

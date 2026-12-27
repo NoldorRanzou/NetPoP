@@ -20,6 +20,7 @@ The authors of this program may be contacted at https://forum.princed.org
 
 #include "common.h"
 #include "net/net_coop.h"
+#include "net/net_dm.h"
 
 #define SEQTBL_BASE 0x196E
 #define SEQTBL_0 (seqtbl - SEQTBL_BASE)
@@ -1867,6 +1868,7 @@ void proc_get_object() {
 		flash_color = color_14_brightyellow;
 		flash_time = 8;
 	} else {
+		if (net_dm_drink(pickup_obj_type)) return; // NetPoP
 		switch (pickup_obj_type) {
 			case 1: // health
 				if (hitp_curr != hitp_max) {

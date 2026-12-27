@@ -20,6 +20,7 @@ The authors of this program may be contacted at https://forum.princed.org
 
 #include "common.h"
 #include "net/net_game.h"
+#include "net/net_dm.h"
 
 // data:27E0
 add_table_type ptr_add_table = add_backtable;
@@ -658,6 +659,18 @@ void draw_tile_anim() {
 				case 6: // open
 					color = 9; // blue
 					break;
+				case 7: // NetPoP: strength
+					color = 14; // yellow
+					pot_size = 1;
+					break;
+				case 8: // NetPoP: shield
+					color = 11; // cyan
+					pot_size = 1;
+					break;
+				case 9: // NetPoP: shadow
+					color = 13; // magenta
+					pot_size = 1;
+					break;
 				case 3: // slow fall
 				case 4: // upside down
 					color = 10; // green
@@ -1054,6 +1067,16 @@ void draw_image(image_type* image,image_type* mask,int xpos,int ypos,int blit) {
 		break;
 		case blitters_9_black:
 			method_6_blit_img_to_scr(mask, xpos, ypos, blitters_9_black);
+		break;
+		case blitters_70h_faint: // NetPoP
+		case blitters_71h_half: {
+			SDL_Rect dest = {xpos, ypos, image->w, image->h};
+			if (SDL_ISPIXELFORMAT_INDEXED(image->format->format)) SDL_SetColorKey(image, SDL_TRUE, 0);
+			SDL_SetSurfaceBlendMode(image, SDL_BLENDMODE_BLEND);
+			SDL_SetSurfaceAlphaMod(image, blit == blitters_70h_faint ? 36 : 120);
+			SDL_BlitSurface(image, NULL, current_target_surface, &dest);
+			SDL_SetSurfaceAlphaMod(image, 255);
+		}
 		break;
 		case blitters_0_no_transp:
 		case blitters_2_or:
@@ -1576,7 +1599,18 @@ int compare_curr_objs(int index1,int index2) {
 
 // seg008:20CA
 void draw_objtable_item(int index) {
-	switch (load_obj_from_objtable(index)) {
+	int obj_type = load_obj_from_objtable(index);
+	if (obj_type == 0 && obj_id != 0xFF && net_dm_get_kid_look() != 0) obj_type = net_dm_get_kid_look(); // NetPoP
+	switch (obj_type) {
+		case NET_LOOK_SHIELD: // NetPoP
+			add_midtable(obj_chtab, obj_id + 1, obj_xh, obj_xl, obj_y, blitters_40h_mono + color_11_brightcyan, 1);
+		break;
+		case NET_LOOK_FAINT: // NetPoP
+			add_midtable(obj_chtab, obj_id + 1, obj_xh, obj_xl, obj_y, blitters_70h_faint, 1);
+		break;
+		case NET_LOOK_HALF: // NetPoP
+			add_midtable(obj_chtab, obj_id + 1, obj_xh, obj_xl, obj_y, blitters_71h_half, 1);
+		break;
 		case 0: // Kid
 		case 4: // mirror image
 			//printf("index = %d, obj_id = %d\n", index, obj_id); // debug
@@ -1645,6 +1679,7 @@ void draw_kid() {
 
 // seg008:22C9
 void draw_guard() {
+	if (net_dm_active()) return; // NetPoP: net_game_draw_players() draws them
 	if (Guard.direction != dir_56_none && Guard.room == drawn_room) {
 		add_guard_to_objtable();
 		if (guardhp_delta < 0) {

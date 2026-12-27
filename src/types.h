@@ -189,6 +189,8 @@ enum blitters {
 	blitters_46h_mono_6 = 0x46, // used for palace wall patterns
 	blitters_4Ch_mono_12 = 0x4C, // used for chomper blood
 #ifdef USE_COLORED_TORCHES
+	blitters_70h_faint = 0x70, // NetPoP: almost transparent
+	blitters_71h_half = 0x71,  // NetPoP: half transparent
 	blitters_colored_flame = 0x100,
 	blitters_colored_flame_last = 0x13F,
 #endif

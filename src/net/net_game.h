@@ -46,6 +46,16 @@ bool net_game_block_quicksave(void);
 void net_game_set_paused(bool paused);
 void net_game_wait_while_paused(void);
 
+// Loads a level sent by the host. Returns false if we must use our own file.
+bool net_game_load_host_level(int number);
+
+// Name of any player, also our own, and a copy with only the letters that the game can show.
+const char* net_game_get_name(int id);
+void net_game_copy_name(char* dst, int size, const char* src);
+
+// Draws a small square with the color of a player.
+void net_game_draw_color_sample(const rect_type* rect, int player);
+
 // Shows a notice in the bottom line. The name is shortened if it doesn't fit.
 void net_game_show_message(const char* name, const char* text);
 

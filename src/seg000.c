@@ -1164,6 +1164,7 @@ void load_lev_spr(int level) {
 void load_level() {
 	dat_type* dathandle = open_dat("LEVELS.DAT", 0);
 	dat_type* custom_dathandle = net_game_open_levelset(); // NetPoP
+	if (!net_game_load_host_level(current_level)) // NetPoP
 	load_from_opendats_to_area(current_level + 2000, &level, sizeof(level), "bin");
 	if (custom_dathandle != NULL) close_dat(custom_dathandle);
 	close_dat(dathandle);

@@ -20,6 +20,7 @@ The authors of this program may be contacted at https://forum.princed.org
 
 #include "common.h"
 #include "net/net_game.h"
+#include "net/net_dm.h"
 #include "net/net_coop.h"
 
 // data:3D1A
@@ -173,6 +174,7 @@ void do_startpos() {
 	if (/*current_level == 1*/ custom->tbl_entry_pose[current_level] == 1) {
 		// Special event: press button + falling entry
 		get_tile(5, 2, 0);
+		if (!net_is_deathmatch()) // NetPoP: an arena doesn't have that button
 		trigger_button(0, 0, -1);
 		seqtbl_offset_char(seq_7_fall); // fall
 	} else if (/*current_level == 13*/ custom->tbl_entry_pose[current_level] == 2) {
@@ -505,7 +507,9 @@ void timers() {
 		--resurrect_time;
 	}
 
-	if (fixes->fix_quicksave_during_feather) {
+	if (net_dm_controls_feather()) {
+		// NetPoP: already done
+	} else if (fixes->fix_quicksave_during_feather) {
 		if (is_feather_fall > 0) {
 			--is_feather_fall;
 			if (is_feather_fall == 0) {

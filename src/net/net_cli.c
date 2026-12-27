@@ -13,6 +13,8 @@ net_config_type net_config = {
 	.port = NET_DEFAULT_PORT,
 	.player_name = "Player",
 	.room_name = "NetPoP room",
+	.kills = 10,
+	.minutes = 10,
 };
 
 static bool parse_port(const char* text, uint16_t* port) {
@@ -20,6 +22,14 @@ static bool parse_port(const char* text, uint16_t* port) {
 	long value = strtol(text, &end, 10);
 	if (end == text || *end != '\0' || value < 1 || value > 65535) return false;
 	*port = (uint16_t)value;
+	return true;
+}
+
+static bool parse_number(const char* text, int max, int* number) {
+	char* end = NULL;
+	long value = strtol(text, &end, 10);
+	if (end == text || *end != '\0' || value < 1 || value > max) return false;
+	*number = (int)value;
 	return true;
 }
 
@@ -84,8 +94,10 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 		bool is_room = strcmp(option, "-room") == 0;
 		bool is_levelset = strcmp(option, "-levelset") == 0;
 		bool is_mode = strcmp(option, "-mode") == 0;
+		bool is_kills = strcmp(option, "-kills") == 0;
+		bool is_minutes = strcmp(option, "-minutes") == 0;
 
-		if (!is_connect && !is_name && !is_room && !is_levelset && !is_mode) {
+		if (!is_connect && !is_name && !is_room && !is_levelset && !is_mode && !is_kills && !is_minutes) {
 			argv[kept++] = argv[i]; // not ours: leave it for SDLPoP
 			continue;
 		}
@@ -104,9 +116,20 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 		} else if (is_room) {
 			copy_name(net_config.room_name, sizeof(net_config.room_name), value);
 		} else if (is_mode) {
-			net_config.coop = strcmp(value, "coop") == 0;
-			if (!net_config.coop && strcmp(value, "race") != 0) {
-				snprintf(error, error_size, "The mode \"%.100s\" is not valid. Use \"race\" or \"coop\".", value);
+			if (strcmp(value, "race") == 0) {
+				net_config.game_mode = NET_GAME_RACE;
+			} else if (strcmp(value, "coop") == 0) {
+				net_config.game_mode = NET_GAME_COOP;
+			} else if (strcmp(value, "deathmatch") == 0) {
+				net_config.game_mode = NET_GAME_DEATHMATCH;
+			} else {
+				snprintf(error, error_size, "The mode \"%.100s\" is not valid. Use \"race\", \"coop\" or \"deathmatch\".", value);
+				return false;
+			}
+		} else if (is_kills || is_minutes) {
+			int max = is_kills ? 99 : 60;
+			if (!parse_number(value, max, is_kills ? &net_config.kills : &net_config.minutes)) {
+				snprintf(error, error_size, "The value \"%.100s\" is not valid for %s. It must be a number between 1 and %d.", value, option, max);
 				return false;
 			}
 		} else {

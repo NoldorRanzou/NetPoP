@@ -21,24 +21,43 @@ typedef struct net_guard_type {
 	uint16_t seq;
 } net_guard_type;
 
+// Deathmatch: what is happening to a player.
+enum {
+	NET_EFFECT_SHIELD = 1,   // can't be hurt
+	NET_EFFECT_STRENGTH = 2, // the next hit takes two hit points
+	NET_EFFECT_SHADOW = 4,   // almost invisible
+	NET_EFFECT_AWAY = 8,     // paused the game: out of the arena
+};
+
+// The levels of the host are sent to the players who have different ones.
+#define NET_LEVEL_COUNT 16
+#define NET_LEVEL_SIZE 2305
+typedef struct net_levels_type {
+	uint32_t crc;
+	uint16_t sizes[NET_LEVEL_COUNT]; // 0 = this level doesn't exist
+	uint8_t data[NET_LEVEL_COUNT][NET_LEVEL_SIZE];
+} net_levels_type;
+
 // What we need to know about a player to draw them.
 typedef struct net_state_type {
 	uint8_t level, room, x, y, frame, action, sword;
 	int8_t direction, curr_col, curr_row;
 	bool alive;
+	uint8_t hp, max_hp;
+	uint8_t effects; // NET_EFFECT_*
 	uint8_t tick; // changes in every game frame
 	bool has_guard; // this player simulates the guard of the room
 	net_guard_type guard;
 } net_state_type;
 
-// Something a player did to the shared level (co-op only). net_coop.c defines the types.
+// Something a player did to the shared level (co-op and deathmatch). net_coop.c and net_dm.c define the types.
 #define NET_EVENT_DATA_SIZE 8
 typedef struct net_event_type {
 	uint8_t player, level, type;
 	uint8_t data[NET_EVENT_DATA_SIZE];
 } net_event_type;
 
-// The whole shared level as the host has it (co-op only).
+// The whole shared level as the host has it (co-op and deathmatch).
 #define NET_SNAPSHOT_MAX 2048
 typedef struct net_snapshot_type {
 	uint8_t level;
@@ -59,8 +78,11 @@ typedef struct net_place_type {
 } net_place_type;
 
 // Opens the room or starts connecting, depending on net_config. Doesn't wait for the connection to complete.
-// levels_crc identifies the levels in use: all players must have the same ones.
-bool net_start(uint32_t levels_crc, char* error, int error_size);
+// The levels must remain in memory.
+bool net_start(const net_levels_type* levels, char* error, int error_size);
+
+// Client: copies a level sent by the host. Returns its size, or 0 if we must use our own levels.
+int net_get_host_level(int index, uint8_t* data);
 
 // Handles pending messages without waiting. Must be called very often.
 // Returns true if the text of net_get_status() has changed.
@@ -75,7 +97,7 @@ int net_get_my_id(void);
 // Sends the local player's position. Called once per game frame.
 void net_send_state(const net_state_type* state);
 
-// Returns false if that player doesn't exist or hasn't sent a position for a while.
+// Returns false if that player doesn't exist, is away or hasn't sent a position for a while.
 bool net_get_player(int id, net_state_type* state);
 
 // Oldest guard position of that player that was not used yet. Returns false if there is none.
@@ -84,19 +106,23 @@ bool net_take_guard(int id, net_guard_type* guard);
 // Name of a player, or an empty text.
 const char* net_get_player_name(int id);
 
-// Returns true if this room plays the campaign together. Only valid while net_get_race() returns true.
-bool net_is_coop(void);
+// Returns true if there is another player with that number, even if we don't know where they are.
+bool net_player_exists(int id);
 
-// Co-op: sends an event to all other players. They receive it in order and only once.
+// Returns true if all players share the same level: co-op and deathmatch.
+bool net_shares_level(void);
+bool net_is_deathmatch(void);
+
+// Shared level: sends an event to all other players. They receive it in order and only once.
 void net_send_event(const net_event_type* event);
 
-// Co-op: returns the next event of this level. Events of earlier levels are dropped, those of later levels wait.
+// Shared level: returns the next event of this level. Events of earlier levels are dropped, those of later levels wait.
 bool net_take_event(int level, net_event_type* event);
 
-// Co-op, host: sends the shared level to the others.
+// Shared level, host: sends the shared level to the others.
 void net_send_snapshot(const net_snapshot_type* snapshot);
 
-// Co-op, client: returns true if there is a new snapshot which already includes everything we did.
+// Shared level, client: returns true if there is a new snapshot which already includes everything we did.
 bool net_take_snapshot(net_snapshot_type* snapshot);
 
 // Co-op: the game stops for everyone while somebody has it paused.

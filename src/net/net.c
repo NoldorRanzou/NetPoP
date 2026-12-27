@@ -15,7 +15,7 @@ the host answers WELCOME, or disconnects it with one of the REASON_* codes.
 #include <string.h>
 
 #define PROTOCOL_MAGIC 0x504F504Eu // "NPOP"
-#define PROTOCOL_VERSION 3
+#define PROTOCOL_VERSION 4
 
 enum { CHANNEL_UNRELIABLE = 0, CHANNEL_RELIABLE = 1, CHANNEL_COUNT = 2 };
 
@@ -32,13 +32,14 @@ enum {
 	PKT_EVENT,         // both ways: player, race number, level, type, data
 	PKT_SNAPSHOT,      // host -> client: race number, events received from you, level, shared level
 	PKT_PAUSE,         // both ways: player, paused
+	PKT_LEVEL,         // host -> client: number, contents. Only if the client has different levels
 };
 
 enum {
 	REASON_NONE = 0, // normal exit or connection lost
 	REASON_FULL,
 	REASON_VERSION,
-	REASON_LEVELS,
+	REASON_UNUSED,
 	REASON_BAD_DATA,
 };
 
@@ -67,7 +68,8 @@ static ENetHost* host = NULL;
 static ENetPeer* server_peer = NULL; // only used by the client
 static player_type players[NET_MAX_PLAYERS];
 static int my_id = -1;
-static uint32_t my_levels_crc = 0;
+static const net_levels_type* my_levels = NULL;
+static net_levels_type host_levels; // only used by the client. sizes = 0: we have the same ones
 static char room_name[NET_ROOM_SIZE];
 static char status[160] = "";
 static bool status_changed = false;
@@ -84,7 +86,7 @@ static struct {
 static net_place_type places[16];
 static int place_count = 0;
 
-static bool is_coop = false;
+static net_game_mode_type game_mode = NET_GAME_RACE;
 static net_event_type events[512];
 static int event_count = 0;
 static uint16_t events_sent = 0; // only used by the client
@@ -93,7 +95,7 @@ static uint16_t snapshot_events; // how many of our events it includes
 static bool has_snapshot = false;
 
 static int max_players(void) {
-	return is_coop ? NET_MAX_COOP_PLAYERS : NET_MAX_PLAYERS;
+	return game_mode == NET_GAME_COOP ? NET_MAX_COOP_PLAYERS : NET_MAX_PLAYERS;
 }
 
 // ---- Status messages ----
@@ -119,7 +121,7 @@ static void show_room_status(void) {
 // ---- Writing and reading packets. Numbers are always little-endian. ----
 
 typedef struct buffer_type {
-	uint8_t data[NET_SNAPSHOT_MAX + 64];
+	uint8_t data[NET_LEVEL_SIZE + 64]; // a level is the longest thing we send
 	size_t size;
 	size_t pos;
 	bool error; // tried to read or write out of bounds
@@ -204,6 +206,9 @@ static void put_state(buffer_type* b, const net_state_type* s) {
 	put_u8(b, (uint8_t)s->curr_col);
 	put_u8(b, (uint8_t)s->curr_row);
 	put_u8(b, s->alive);
+	put_u8(b, s->hp);
+	put_u8(b, s->max_hp);
+	put_u8(b, s->effects);
 	put_u8(b, s->tick);
 	put_u8(b, s->has_guard);
 	if (!s->has_guard) return;
@@ -257,12 +262,17 @@ static void receive_state(buffer_type* b, int id) {
 	s.curr_col = (int8_t)get_u8(b);
 	s.curr_row = (int8_t)get_u8(b);
 	s.alive = get_u8(b) != 0;
+	s.hp = get_u8(b);
+	s.max_hp = get_u8(b);
+	s.effects = get_u8(b);
 	s.tick = get_u8(b);
 	s.has_guard = get_u8(b) != 0;
 	memset(&s.guard, 0, sizeof(s.guard));
 	if (s.has_guard && !get_guard(b, &s.guard)) return;
 	if (b->error || id < 0 || id >= NET_MAX_PLAYERS || !players[id].active) return;
 	if (s.level > 15 || s.room < 1 || s.room > 24) return;
+	if (s.max_hp > 20) s.max_hp = 20;
+	if (s.hp > s.max_hp) s.hp = s.max_hp;
 	if (!valid_position(s.frame, s.action, s.sword, s.direction, s.curr_col, s.curr_row)) return;
 	player_type* p = &players[id];
 	if (!s.has_guard || (p->has_state && (p->state.room != s.room || p->state.level != s.level))) p->guard_count = 0;
@@ -336,7 +346,7 @@ static void host_level_finished(int id, uint8_t race_number, uint8_t level) {
 	send_to_others(&out, 0);
 }
 
-// ---- Co-op ----
+// ---- Shared level ----
 
 static void add_event(const net_event_type* event) {
 	if (event_count == (int)(sizeof(events) / sizeof(events[0]))) {
@@ -362,7 +372,7 @@ static bool get_event(buffer_type* b, net_event_type* event) {
 	event->level = get_u8(b);
 	event->type = get_u8(b);
 	for (int i = 0; i < NET_EVENT_DATA_SIZE; ++i) event->data[i] = get_u8(b);
-	return !b->error && is_coop && race.active && number == race.number && event->player < NET_MAX_PLAYERS;
+	return !b->error && game_mode != NET_GAME_RACE && race.active && number == race.number && event->player < NET_MAX_PLAYERS;
 }
 
 static void put_pause(buffer_type* b, int id) {
@@ -427,7 +437,6 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	uint32_t crc = get_u32(in);
 	get_text(in, name, sizeof(name));
 	if (in->error) { enet_peer_disconnect(peer, REASON_BAD_DATA); return; }
-	if (crc != my_levels_crc) { enet_peer_disconnect(peer, REASON_LEVELS); return; }
 
 	int id = 0;
 	while (id < max_players() && players[id].active) ++id;
@@ -440,7 +449,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	buffer_type out = {0};
 	put_u8(&out, PKT_WELCOME);
 	put_u8(&out, (uint8_t)id);
-	put_u8(&out, is_coop);
+	put_u8(&out, (uint8_t)game_mode);
 	put_text(&out, room_name);
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
 		if (!players[i].active) continue;
@@ -454,6 +463,18 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	put_u8(&out, (uint8_t)id);
 	put_text(&out, name);
 	send_to_others(&out, id);
+
+	if (crc != my_levels->crc) {
+		printf("[net] Sending the levels to %s\n", name);
+		for (int i = 0; i < NET_LEVEL_COUNT; ++i) {
+			if (my_levels->sizes[i] == 0) continue;
+			out = (buffer_type){0};
+			put_u8(&out, PKT_LEVEL);
+			put_u8(&out, (uint8_t)i);
+			for (int j = 0; j < my_levels->sizes[i]; ++j) put_u8(&out, my_levels->data[i][j]);
+			send_to(peer, &out);
+		}
+	}
 
 	if (race.active) { // latecomers start right away, with the time that is left
 		out = (buffer_type){0};
@@ -501,7 +522,7 @@ static void client_send_hello(void) {
 	put_u8(&out, PKT_HELLO);
 	put_u32(&out, PROTOCOL_MAGIC);
 	put_u8(&out, PROTOCOL_VERSION);
-	put_u32(&out, my_levels_crc);
+	put_u32(&out, my_levels->crc);
 	put_text(&out, net_config.player_name);
 	send_to(server_peer, &out);
 }
@@ -512,7 +533,7 @@ static void client_receive(buffer_type* in) {
 		player_type new_players[NET_MAX_PLAYERS] = {0};
 		char new_room[NET_ROOM_SIZE];
 		int id = get_u8(in);
-		bool coop = get_u8(in) != 0;
+		int mode = get_u8(in);
 		get_text(in, new_room, sizeof(new_room));
 		while (!in->error && in->pos < in->size) {
 			int i = get_u8(in);
@@ -520,11 +541,11 @@ static void client_receive(buffer_type* in) {
 			get_text(in, new_players[i].name, sizeof(new_players[i].name));
 			new_players[i].active = true;
 		}
-		if (in->error || id >= NET_MAX_PLAYERS || !new_players[id].active) return;
+		if (in->error || id >= NET_MAX_PLAYERS || !new_players[id].active || mode > NET_GAME_DEATHMATCH) return;
 		memcpy(players, new_players, sizeof(players));
 		memcpy(room_name, new_room, sizeof(room_name));
 		my_id = id;
-		is_coop = coop;
+		game_mode = (net_game_mode_type)mode;
 		enet_peer_timeout(server_peer, 0, 0, 0); // back to ENet's normal timeouts
 		printf("[net] Connected as player %d\n", my_id);
 		show_room_status();
@@ -570,7 +591,7 @@ static void client_receive(buffer_type* in) {
 		uint8_t number = get_u8(in);
 		uint16_t count = get_u16(in);
 		uint8_t level = get_u8(in);
-		if (in->error || !is_coop || !race.active || number != race.number || in->size - in->pos > NET_SNAPSHOT_MAX) return;
+		if (in->error || game_mode == NET_GAME_RACE || !race.active || number != race.number || in->size - in->pos > NET_SNAPSHOT_MAX) return;
 		pending_snapshot.level = level;
 		pending_snapshot.size = (uint16_t)(in->size - in->pos);
 		memcpy(pending_snapshot.data, &in->data[in->pos], pending_snapshot.size);
@@ -581,6 +602,13 @@ static void client_receive(buffer_type* in) {
 		bool paused = get_u8(in) != 0;
 		if (in->error || id >= NET_MAX_PLAYERS || id == my_id || !players[id].active) return;
 		players[id].paused = paused;
+	} else if (type == PKT_LEVEL && my_id >= 0) {
+		int index = get_u8(in);
+		size_t size = in->size - in->pos;
+		if (in->error || index >= NET_LEVEL_COUNT || size == 0 || size > NET_LEVEL_SIZE) return;
+		if (host_levels.sizes[index] == 0) printf("[net] Level %d received from the host\n", index);
+		memcpy(host_levels.data[index], &in->data[in->pos], size);
+		host_levels.sizes[index] = (uint16_t)size;
 	}
 }
 
@@ -590,11 +618,11 @@ static void client_disconnected(uint32_t reason) {
 	my_id = -1;
 	memset(players, 0, sizeof(players));
 	memset(&race, 0, sizeof(race));
-	is_coop = false;
+	memset(&host_levels, 0, sizeof(host_levels));
+	game_mode = NET_GAME_RACE;
 	switch (reason) {
 		case REASON_FULL:     set_status("Could not join: the room is full"); break;
 		case REASON_VERSION:  set_status("Could not join: the host uses a different version of NetPoP"); break;
-		case REASON_LEVELS:   set_status("Could not join: the host uses different levels"); break;
 		case REASON_BAD_DATA: set_status("Could not join: the host refused the connection"); break;
 		default:
 			if (was_in_room) set_status("Disconnected from the host");
@@ -605,9 +633,9 @@ static void client_disconnected(uint32_t reason) {
 
 // ---- Public functions ----
 
-bool net_start(uint32_t levels_crc, char* error, int error_size) {
+bool net_start(const net_levels_type* levels, char* error, int error_size) {
 	if (net_config.mode == NET_MODE_OFF) return true;
-	my_levels_crc = levels_crc;
+	my_levels = levels;
 
 	if (enet_initialize() != 0) {
 		snprintf(error, error_size, "Could not start the network.");
@@ -628,7 +656,7 @@ bool net_start(uint32_t levels_crc, char* error, int error_size) {
 			return false;
 		}
 		my_id = 0;
-		is_coop = net_config.coop;
+		game_mode = net_config.game_mode;
 		players[0].active = true;
 		memcpy(players[0].name, net_config.player_name, sizeof(players[0].name));
 		memcpy(room_name, net_config.room_name, sizeof(room_name));
@@ -726,6 +754,7 @@ void net_send_state(const net_state_type* state) {
 bool net_get_player(int id, net_state_type* state) {
 	if (host == NULL || !players[id].active || !players[id].has_state) return false;
 	if (enet_time_get() - players[id].state_time > STATE_TIMEOUT_MS) return false;
+	if (players[id].state.effects & NET_EFFECT_AWAY) return false;
 	*state = players[id].state;
 	return true;
 }
@@ -742,12 +771,26 @@ const char* net_get_player_name(int id) {
 	return (id >= 0 && id < NET_MAX_PLAYERS && players[id].active) ? players[id].name : "";
 }
 
-bool net_is_coop(void) {
-	return host != NULL && my_id >= 0 && is_coop;
+bool net_player_exists(int id) {
+	return host != NULL && id >= 0 && id < NET_MAX_PLAYERS && id != my_id && players[id].active;
+}
+
+bool net_shares_level(void) {
+	return host != NULL && my_id >= 0 && game_mode != NET_GAME_RACE;
+}
+
+bool net_is_deathmatch(void) {
+	return net_shares_level() && game_mode == NET_GAME_DEATHMATCH;
+}
+
+int net_get_host_level(int index, uint8_t* data) {
+	if (index < 0 || index >= NET_LEVEL_COUNT || host_levels.sizes[index] == 0) return 0;
+	memcpy(data, host_levels.data[index], host_levels.sizes[index]);
+	return host_levels.sizes[index];
 }
 
 void net_send_event(const net_event_type* event) {
-	if (!net_is_coop() || !race.active) return;
+	if (!net_shares_level() || !race.active) return;
 	net_event_type mine = *event;
 	mine.player = (uint8_t)my_id;
 	buffer_type out = {0};
@@ -777,7 +820,7 @@ bool net_take_event(int level, net_event_type* event) {
 }
 
 void net_send_snapshot(const net_snapshot_type* snapshot) {
-	if (!net_is_coop() || !race.active || my_id != 0) return;
+	if (!net_shares_level() || !race.active || my_id != 0) return;
 	for (int id = 1; id < NET_MAX_PLAYERS; ++id) {
 		if (!players[id].active || players[id].peer == NULL) continue;
 		buffer_type out = {0};
@@ -799,7 +842,7 @@ bool net_take_snapshot(net_snapshot_type* snapshot) {
 }
 
 void net_set_paused(bool paused) {
-	if (!net_is_coop() || players[my_id].paused == paused) return;
+	if (!net_shares_level() || net_is_deathmatch() || players[my_id].paused == paused) return;
 	players[my_id].paused = paused;
 	buffer_type out = {0};
 	put_pause(&out, my_id);
@@ -808,7 +851,7 @@ void net_set_paused(bool paused) {
 }
 
 int net_get_paused_player(void) {
-	if (!net_is_coop()) return -1;
+	if (!net_shares_level()) return -1;
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
 		if (id != my_id && players[id].active && players[id].paused) return id;
 	}

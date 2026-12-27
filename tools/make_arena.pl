@@ -1,0 +1,75 @@
+#!/usr/bin/perl
+# NetPoP: builds levels/arena1.dat, the sample Deathmatch arena, from the drawing below.
+# This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
+# Usage, from the NetPoP folder:  perl tools/make_arena.pl
+#
+# The drawing is 40 tiles wide (4 rooms) and 6 tiles high (2 rooms). The left and right sides are connected.
+#   #  wall        .  hole           _  floor          t  floor with a torch   p  pillar
+#   d  debris      ^  spikes         ~  loose floor    C  chomper              g  gate
+#   B  button that opens the gate    @  spawn point (one per room)
+# Potions: h heal, L extra life, f slow fall, i upside down, x poison, o open the gate, S strength, D shield, G shadow
+use strict; use warnings;
+
+my @map = (
+#	 0         1         2         3
+#	 0123456789012345678901234567890123456789
+	'_t@__..h_p_t__D..__t_f__p..t__i___t__p__',
+	'_..t___p_t_..__t_G~__..t@___pd_..#BL_g_t',
+	'__t__h_..p__^_@t..__p_t_x__..t__p__..t@_',
+	't_..p__t_x__..t__oS__p..t~_p_#B#..__t_p_',
+	'@_t___..pd~_t_h@_..__t_p__..__t___@_..t_',
+	'__p_t_x__t___p__t_S_t__^_p@_t__C_h_t_p__',
+);
+
+my %tile = (
+	'#' => [20, 0], '.' => [0, 0],  '_' => [1, 0],  't' => [19, 0], 'p' => [3, 0], 'd' => [14, 0], '^' => [2, 0],
+	'~' => [11, 0], 'C' => [18, 0], 'g' => [4, 2],  'B' => [15, 0], '@' => [1, 0],
+	'h' => [10, 1], 'L' => [10, 2], 'f' => [10, 3], 'i' => [10, 4], 'x' => [10, 5], 'o' => [10, 6],
+	'S' => [10, 7], 'D' => [10, 8], 'G' => [10, 9],
+);
+my (@fg, @bg, @guard, $gate);
+@fg = (0) x 720; @bg = (0) x 720; @guard = (30) x 24;
+for my $y (0 .. 5) {
+	die "Row $y is not 40 tiles wide\n" unless length $map[$y] == 40;
+	for my $x (0 .. 39) {
+		my $letter = substr($map[$y], $x, 1);
+		my $room = int($y / 3) * 4 + int($x / 10);  # 0 = room 1
+		my $pos = ($y % 3) * 10 + $x % 10;
+		my $t = $tile{$letter} or die "Unknown letter $letter\n";
+		($fg[$room * 30 + $pos], $bg[$room * 30 + $pos]) = @$t;
+		$guard[$room] = $pos if $letter eq '@' && $guard[$room] == 30;
+		$gate = [$room + 1, $pos] if $letter eq 'g';
+	}
+}
+die "The \"open\" potion presses the first tile of room 8: it must be a button\n" unless $fg[7 * 30] == 15;
+my @links;  # left, right, up, down of each room
+for my $room (0 .. 7) {
+	my $row = int($room / 4); my $col = $room % 4;
+	push @links, $row * 4 + ($col + 3) % 4 + 1, $row * 4 + ($col + 1) % 4 + 1, $row ? $room - 3 : 0, $row ? 0 : $room + 5;
+}
+push @links, (0) x (16 * 4);
+my @link1 = (0) x 256; my @link2 = (0) x 256;
+$link1[0] = 0x80 | (($gate->[0] & 3) << 5) | $gate->[1];  # 0x80: last tile of this button
+$link2[0] = ($gate->[0] >> 2) << 5;
+my @xs = map { $_ < 8 ? 10 + $_ % 4 : 255 } 0 .. 23;
+my @ys = map { $_ < 8 ? 10 + int($_ / 4) : 255 } 0 .. 23;
+my $arena = pack('C*', @fg, @bg, @link1, @link2, @links, 8, @xs, @ys, (0) x 15,
+	1, $guard[0], 0, (0) x 4,          # starting place
+	@guard, map({ $_ % 2 ? 255 : 0 } 0 .. 23), (0) x 24, (0) x 24, (0) x 24, (0) x 24, map({ $_ < 8 ? 1 : 0 } 0 .. 23), (0) x 18);
+die 'Wrong size: ' . length($arena) . "\n" unless length $arena == 2305;
+
+# The other levels are the original ones, so that level editors find a complete file.
+my ($data, @table) = ('');
+for my $number (0 .. 15) {
+	my $level = $arena;
+	if ($number != 1) {
+		open my $in, '<:raw', "data/LEVELS/res" . (2000 + $number) . '.bin' or die "Run this from the NetPoP folder\n";
+		local $/; $level = <$in>;
+	}
+	push @table, [2000 + $number, 6 + length $data, length $level];
+	$data .= pack('C', 255 - unpack('%8C*', $level)) . $level;
+}
+open my $out, '>:raw', 'levels/arena1.dat' or die "Cannot write levels/arena1.dat\n";
+print $out pack('Vv', 6 + length $data, 2 + 8 * @table), $data, pack('v', scalar @table), map { pack('vVv', @$_) } @table;
+close $out;
+print "levels/arena1.dat written\n";
