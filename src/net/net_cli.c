@@ -149,7 +149,7 @@ bool net_config_save(const char* path) {
 	fprintf(file, "# NetPoP settings\n");
 	fprintf(file, "# name: what the other players see\n");
 	fprintf(file, "# team: red, blue or auto, for deathmatch with teams\n");
-	fprintf(file, "# master: address of the server with the list of rooms, for example 203.0.113.5:27000\n");
+	fprintf(file, "# master: address of the server with the list of rooms, for example 203.0.113.5:27100\n");
 	fprintf(file, "name = %s\n", net_config.player_name);
 	fprintf(file, "team = %s\n", team_names[net_config.team]);
 	fprintf(file, "%smaster = %s\n", net_config.master[0] != '\0' ? "" : "# ", net_config.master);

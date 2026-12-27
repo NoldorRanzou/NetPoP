@@ -1,7 +1,7 @@
 /*
 NetPoP: test of the master server. Run it against a NetPoP-Master that has no other rooms.
 gcc -std=c99 tests/master_test.c src/net/net_rooms.c -o master_test.exe -lenet -lws2_32 -lwinmm
-master_test.exe 127.0.0.1 27000
+master_test.exe 127.0.0.1 27100
 */
 #include <enet/enet.h>
 

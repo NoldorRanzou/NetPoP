@@ -16,7 +16,7 @@ Questions are padded so that no answer is longer: they are useless to flood some
 #include <stdbool.h>
 #include <stdint.h>
 
-#define NET_MASTER_PORT 27000
+#define NET_MASTER_PORT 27100
 #define NET_HEARTBEAT_MS 10000
 #define NET_ROOM_TIMEOUT_MS 35000 // the master server forgets rooms that are silent for this long
 #define NET_ROOMS_PACKET_MAX 1200
