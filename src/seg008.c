@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_game.h"
 
 // data:27E0
 add_table_type ptr_add_table = add_backtable;
@@ -847,7 +848,7 @@ int add_midtable(short chtab_id, int id, sbyte xh, sbyte xl, int ybottom, int bl
 		return 0;
 	}
 	word index = midtable_count;
-	if (index >= 50) {
+	if (index >= MIDTABLE_MAX) {
 		show_dialog("MidTable Overflow");
 		return 0; // added
 	}
@@ -1406,7 +1407,7 @@ void add_drect(rect_type *source) {
 			return;
 		}
 	}
-	if (drects_count >= 30){
+	if (drects_count >= DRECTS_MAX){
 		show_dialog("DRects Overflow");
 		return /*0*/; // added
 	}
@@ -1626,6 +1627,7 @@ void draw_people() {
 	check_mirror();
 	draw_kid();
 	draw_guard();
+	net_game_draw_players(); // NetPoP
 	reset_obj_clip();
 	draw_hp();
 }
@@ -1697,7 +1699,7 @@ void add_objtable(byte obj_type) {
 	//printf("in add_objtable: objtable_count = %d\n",objtable_count); // debug
 	word index = objtable_count++;
 	//printf("in add_objtable: objtable_count = %d\n",objtable_count); // debug
-	if (index >= 50) {
+	if (index >= OBJTABLE_MAX) {
 		show_dialog("ObjTable Overflow");
 		return /*0*/; // added
 	}

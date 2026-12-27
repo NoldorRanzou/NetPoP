@@ -15,7 +15,7 @@ el anfitrion responde WELCOME, o lo desconecta con uno de los motivos REASON_*.
 #include <string.h>
 
 #define PROTOCOL_MAGIC 0x504F504Eu // "NPOP"
-#define PROTOCOL_VERSION 1
+#define PROTOCOL_VERSION 2
 
 enum { CHANNEL_UNRELIABLE = 0, CHANNEL_RELIABLE = 1, CHANNEL_COUNT = 2 };
 
@@ -24,6 +24,11 @@ enum {
 	PKT_WELCOME,       // anfitrion -> cliente: tu numero, sala, lista de jugadores
 	PKT_PLAYER_JOINED, // anfitrion -> clientes: numero, nombre
 	PKT_PLAYER_LEFT,   // anfitrion -> clientes: numero
+	PKT_STATE,         // cliente -> anfitrion: posicion. Canal no confiable
+	PKT_PLAYER_STATE,  // anfitrion -> clientes: numero, posicion. Canal no confiable
+	PKT_RACE_START,    // anfitrion -> clientes: numero de carrera, nivel, tiempo restante
+	PKT_LEVEL_DONE,    // cliente -> anfitrion: numero de carrera, nivel
+	PKT_PLACE,         // anfitrion -> clientes: jugador, nivel, puesto
 };
 
 enum {
@@ -35,6 +40,7 @@ enum {
 };
 
 #define HELLO_TIMEOUT_MS 5000
+#define STATE_TIMEOUT_MS 2000 // tras este tiempo sin noticias (pausa, escena...) no se dibuja al jugador
 // Los launchers como NukemNet abren todos los juegos casi a la vez: hay que dar tiempo al anfitrion.
 #define CONNECT_TIMEOUT_MS 30000
 
@@ -42,6 +48,10 @@ typedef struct player_type {
 	bool active;
 	char name[NET_NAME_SIZE];
 	ENetPeer* peer; // solo lo usa el anfitrion; NULL para si mismo
+	net_state_type state;
+	bool has_state;
+	enet_uint32 state_time;
+	uint32_t finished_levels; // un bit por nivel; solo lo usa el anfitrion
 } player_type;
 
 static ENetHost* host = NULL;
@@ -52,6 +62,18 @@ static uint32_t my_levels_crc = 0;
 static char room_name[NET_ROOM_SIZE];
 static char status[160] = "";
 static bool status_changed = false;
+
+static struct {
+	bool active;
+	bool just_started; // el cliente aun no ha reaccionado a la salida
+	uint8_t number;    // distingue una carrera de la anterior
+	net_race_type info;
+	enet_uint32 start_time;
+	int finished_count[NET_GAME_END + 1]; // solo lo usa el anfitrion
+} race;
+
+static net_place_type places[16];
+static int place_count = 0;
 
 // ---- Mensajes de estado ----
 
@@ -68,7 +90,9 @@ static void set_status(const char* format, ...) {
 static void show_room_status(void) {
 	int count = 0;
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) count += players[i].active;
-	set_status("%s (%d/%d)", room_name, count, NET_MAX_PLAYERS);
+	const char* hint = "";
+	if (!race.active) hint = (my_id == 0) ? " - Pulsa una tecla para empezar" : " - Esperando al anfitrion";
+	set_status("%s (%d/%d)%s", room_name, count, NET_MAX_PLAYERS, hint);
 }
 
 // ---- Escribir y leer paquetes. Los numeros van siempre con el byte menor primero. ----
@@ -116,17 +140,114 @@ static void get_text(buffer_type* b, char* dst, size_t dst_size) {
 	dst[length] = '\0';
 }
 
-static void send_to(ENetPeer* peer, const buffer_type* b) {
+static void send_on_channel(ENetPeer* peer, const buffer_type* b, int channel) {
 	if (b->error) return;
-	ENetPacket* packet = enet_packet_create(b->data, b->size, ENET_PACKET_FLAG_RELIABLE);
+	ENetPacket* packet = enet_packet_create(b->data, b->size, channel == CHANNEL_RELIABLE ? ENET_PACKET_FLAG_RELIABLE : 0);
 	if (packet == NULL) return;
-	if (enet_peer_send(peer, CHANNEL_RELIABLE, packet) < 0) enet_packet_destroy(packet);
+	if (enet_peer_send(peer, (enet_uint8)channel, packet) < 0) enet_packet_destroy(packet);
+}
+
+static void send_to(ENetPeer* peer, const buffer_type* b) {
+	send_on_channel(peer, b, CHANNEL_RELIABLE);
+}
+
+static void send_to_others_on_channel(const buffer_type* b, int except_id, int channel) {
+	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
+		if (i != except_id && players[i].active && players[i].peer != NULL) send_on_channel(players[i].peer, b, channel);
+	}
 }
 
 static void send_to_others(const buffer_type* b, int except_id) {
+	send_to_others_on_channel(b, except_id, CHANNEL_RELIABLE);
+}
+
+static void put_state(buffer_type* b, const net_state_type* s) {
+	put_u8(b, s->level);
+	put_u8(b, s->room);
+	put_u8(b, s->x);
+	put_u8(b, s->y);
+	put_u8(b, s->frame);
+	put_u8(b, s->action);
+	put_u8(b, s->sword);
+	put_u8(b, (uint8_t)s->direction);
+	put_u8(b, (uint8_t)s->curr_col);
+	put_u8(b, (uint8_t)s->curr_row);
+}
+
+// Lee la posicion de un jugador. La descarta si tiene valores imposibles, que podrian estropear el dibujo.
+static void receive_state(buffer_type* b, int id) {
+	net_state_type s;
+	s.level = get_u8(b);
+	s.room = get_u8(b);
+	s.x = get_u8(b);
+	s.y = get_u8(b);
+	s.frame = get_u8(b);
+	s.action = get_u8(b);
+	s.sword = get_u8(b);
+	s.direction = (int8_t)get_u8(b);
+	s.curr_col = (int8_t)get_u8(b);
+	s.curr_row = (int8_t)get_u8(b);
+	if (b->error || id < 0 || id >= NET_MAX_PLAYERS || !players[id].active) return;
+	if (s.level > 15 || s.room < 1 || s.room > 24 || s.frame > 240 || s.action > 7 || s.sword > 2) return;
+	if ((s.direction != 0 && s.direction != -1) || s.curr_col < -10 || s.curr_col > 20 || s.curr_row < -1 || s.curr_row > 3) return;
+	players[id].state = s;
+	players[id].has_state = true;
+	players[id].state_time = enet_time_get();
+}
+
+// ---- Carrera ----
+
+#define TICKS_PER_MINUTE 720
+#define TICKS_PER_SECOND 12
+
+static void begin_race(uint8_t number, const net_race_type* info) {
+	memset(&race, 0, sizeof(race));
+	race.active = true;
+	race.just_started = true;
+	race.number = number;
+	race.info = *info;
+	race.start_time = enet_time_get();
+	place_count = 0;
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
-		if (i != except_id && players[i].active && players[i].peer != NULL) send_to(players[i].peer, b);
+		players[i].finished_levels = 0;
+		players[i].has_state = false;
 	}
+	printf("[red] Empieza la carrera %d en el nivel %d\n", number, info->level);
+}
+
+static void put_race(buffer_type* b) {
+	net_race_type now;
+	net_get_race(&now);
+	put_u8(b, PKT_RACE_START);
+	put_u8(b, race.number);
+	put_u8(b, now.level);
+	put_u32(b, (uint32_t)now.minutes);
+	put_u32(b, (uint32_t)now.ticks);
+}
+
+static void add_place(int id, uint8_t level, int place) {
+	printf("[red] %s termina el nivel %d en el puesto %d\n", players[id].name, level, place);
+	fflush(stdout);
+	if (place_count == (int)(sizeof(places) / sizeof(places[0]))) return;
+	net_place_type* p = &places[place_count++];
+	memcpy(p->name, players[id].name, sizeof(p->name));
+	p->level = level;
+	p->place = place;
+}
+
+// El anfitrion decide los puestos, por orden de llegada de los avisos.
+static void host_level_finished(int id, uint8_t race_number, uint8_t level) {
+	if (!race.active || race_number != race.number || level > NET_GAME_END) return;
+	if (players[id].finished_levels & (1u << level)) return;
+	players[id].finished_levels |= 1u << level;
+	int place = ++race.finished_count[level];
+	add_place(id, level, place);
+	buffer_type out = {0};
+	put_u8(&out, PKT_PLACE);
+	put_u8(&out, (uint8_t)id);
+	put_u8(&out, level);
+	put_u8(&out, (uint8_t)place);
+	send_to_others(&out, 0);
 }
 
 // ---- Anfitrion ----
@@ -139,7 +260,25 @@ static int find_player(const ENetPeer* peer) {
 }
 
 static void host_receive(ENetPeer* peer, buffer_type* in) {
-	if (get_u8(in) != PKT_HELLO || find_player(peer) >= 0) return;
+	uint8_t type = get_u8(in);
+	int sender = find_player(peer);
+	if (sender >= 0) {
+		if (type == PKT_STATE) {
+			receive_state(in, sender);
+			if (!players[sender].has_state) return;
+			buffer_type out = {0};
+			put_u8(&out, PKT_PLAYER_STATE);
+			put_u8(&out, (uint8_t)sender);
+			put_state(&out, &players[sender].state);
+			send_to_others_on_channel(&out, sender, CHANNEL_UNRELIABLE);
+		} else if (type == PKT_LEVEL_DONE) {
+			uint8_t number = get_u8(in);
+			uint8_t level = get_u8(in);
+			if (!in->error) host_level_finished(sender, number, level);
+		}
+		return;
+	}
+	if (type != PKT_HELLO) return;
 
 	char name[NET_NAME_SIZE];
 	uint32_t magic = get_u32(in);
@@ -176,6 +315,12 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	put_u8(&out, (uint8_t)id);
 	put_text(&out, name);
 	send_to_others(&out, id);
+
+	if (race.active) { // quien llega tarde sale enseguida, con el tiempo que queda
+		out = (buffer_type){0};
+		put_race(&out);
+		send_to(peer, &out);
+	}
 
 	printf("[red] Entra %s (jugador %d)\n", name, id);
 	show_room_status();
@@ -241,6 +386,7 @@ static void client_receive(buffer_type* in) {
 		int id = get_u8(in);
 		get_text(in, name, sizeof(name));
 		if (in->error || id >= NET_MAX_PLAYERS) return;
+		memset(&players[id], 0, sizeof(players[id]));
 		players[id].active = true;
 		memcpy(players[id].name, name, sizeof(name));
 		printf("[red] Entra %s (jugador %d)\n", name, id);
@@ -251,6 +397,25 @@ static void client_receive(buffer_type* in) {
 		printf("[red] Sale %s (jugador %d)\n", players[id].name, id);
 		memset(&players[id], 0, sizeof(players[id]));
 		show_room_status();
+	} else if (type == PKT_PLAYER_STATE && my_id >= 0) {
+		int id = get_u8(in);
+		if (id != my_id) receive_state(in, id);
+	} else if (type == PKT_RACE_START && my_id >= 0) {
+		net_race_type info;
+		uint8_t number = get_u8(in);
+		info.level = get_u8(in);
+		info.minutes = (int)get_u32(in);
+		info.ticks = (int)get_u32(in);
+		if (in->error || info.level < 1 || info.level > 15 || info.minutes > 32767 || info.minutes < -32768 ||
+			info.ticks < 0 || info.ticks >= TICKS_PER_MINUTE) return;
+		begin_race(number, &info);
+		show_room_status();
+	} else if (type == PKT_PLACE && my_id >= 0) {
+		int id = get_u8(in);
+		uint8_t level = get_u8(in);
+		int place = get_u8(in);
+		if (in->error || id >= NET_MAX_PLAYERS || !players[id].active || level > NET_GAME_END) return;
+		add_place(id, level, place);
 	}
 }
 
@@ -259,6 +424,7 @@ static void client_disconnected(uint32_t reason) {
 	server_peer = NULL;
 	my_id = -1;
 	memset(players, 0, sizeof(players));
+	memset(&race, 0, sizeof(race));
 	switch (reason) {
 		case REASON_FULL:     set_status("No se pudo entrar: la sala esta llena"); break;
 		case REASON_VERSION:  set_status("No se pudo entrar: el anfitrion usa otra version de NetPoP"); break;
@@ -369,6 +535,83 @@ void net_shutdown(void) {
 	host = NULL;
 	server_peer = NULL;
 	enet_deinitialize();
+}
+
+int net_get_my_id(void) {
+	return my_id;
+}
+
+void net_send_state(const net_state_type* state) {
+	if (host == NULL || my_id < 0) return;
+	buffer_type out = {0};
+	if (my_id == 0) {
+		put_u8(&out, PKT_PLAYER_STATE);
+		put_u8(&out, 0);
+		put_state(&out, state);
+		send_to_others_on_channel(&out, 0, CHANNEL_UNRELIABLE);
+	} else {
+		put_u8(&out, PKT_STATE);
+		put_state(&out, state);
+		send_on_channel(server_peer, &out, CHANNEL_UNRELIABLE);
+	}
+}
+
+bool net_get_player(int id, net_state_type* state) {
+	if (host == NULL || !players[id].active || !players[id].has_state) return false;
+	if (enet_time_get() - players[id].state_time > STATE_TIMEOUT_MS) return false;
+	*state = players[id].state;
+	return true;
+}
+
+void net_start_race(const net_race_type* info) {
+	if (host == NULL || my_id != 0) return;
+	begin_race((uint8_t)(race.number + 1), info);
+	race.just_started = false; // el anfitrion ya esta jugando
+	buffer_type out = {0};
+	put_race(&out);
+	send_to_others(&out, 0);
+	show_room_status();
+}
+
+bool net_get_race(net_race_type* info) {
+	if (!race.active) return false;
+	if (info == NULL) return true;
+	*info = race.info;
+	if (info->minutes > 0) { // cero o menos: sin limite de tiempo
+		int left = (info->minutes - 1) * TICKS_PER_MINUTE + info->ticks;
+		left -= (int)((uint64_t)(enet_time_get() - race.start_time) * TICKS_PER_SECOND / 1000);
+		if (left < 1) left = 1;
+		info->minutes = left / TICKS_PER_MINUTE + 1;
+		info->ticks = left % TICKS_PER_MINUTE;
+	}
+	return true;
+}
+
+bool net_take_race_start(void) {
+	bool result = race.active && race.just_started;
+	race.just_started = false;
+	return result;
+}
+
+void net_send_level_finished(int level) {
+	if (host == NULL || my_id < 0 || !race.active || level < 0 || level > NET_GAME_END) return;
+	if (my_id == 0) {
+		host_level_finished(0, race.number, (uint8_t)level);
+		return;
+	}
+	buffer_type out = {0};
+	put_u8(&out, PKT_LEVEL_DONE);
+	put_u8(&out, race.number);
+	put_u8(&out, (uint8_t)level);
+	send_to(server_peer, &out);
+}
+
+bool net_take_place(net_place_type* place) {
+	if (place_count == 0) return false;
+	*place = places[0];
+	--place_count;
+	memmove(&places[0], &places[1], place_count * sizeof(places[0]));
+	return true;
 }
 
 const char* net_get_status(void) {

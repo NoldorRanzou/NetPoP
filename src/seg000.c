@@ -553,6 +553,7 @@ int process_key() {
 	if (key == key_esc) key = SDL_SCANCODE_ESCAPE; else
 	/*nothing*/;
 
+	if (start_level < 0 && (key || control_shift) && !net_game_may_start()) return 0; // NetPoP
 	if (start_level < 0) {
 		if (key || control_shift) {
 			#ifdef USE_QUICKSAVE
@@ -1267,6 +1268,7 @@ void check_the_end() {
 			if (replaying) end_replay();
 #endif
 			// Special event: end of game
+			net_game_level_finished(NET_GAME_END); // NetPoP
 			end_sequence();
 		}
 		different_room = 1;
@@ -1708,6 +1710,8 @@ int do_paused() {
 #ifdef USE_REPLAY
 	if (replaying && skipping_replay) return 0;
 #endif
+
+	net_game_check_race(); // NetPoP
 
 	word key;
 	key = 0;
@@ -2432,7 +2436,7 @@ const char* splash_text_2 =
 		"Press any key to continue...";
 
 void show_splash() {
-	if (!enable_info_screen || start_level >= 0) return;
+	if (!enable_info_screen || start_level >= 0 || net_game_is_online()) return; // NetPoP: this screen would block the race start
 	current_target_surface = onscreen_surface_;
 	draw_rect(&screen_rect, color_0_black);
 	show_text_with_color(&splash_text_1_rect, halign_center, valign_middle, splash_text_1, color_15_brightwhite);

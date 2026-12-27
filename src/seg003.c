@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_game.h"
 
 // data:3D1A
 sbyte distance_mirror;
@@ -42,6 +43,7 @@ void init_game(int level) {
 		rem_tick = custom->start_ticks_left;    // 719
 		hitp_beg_lev = custom->start_hitp;      // 3
 	}
+	net_game_new_game(level); // NetPoP
 	need_level1_music = (level == /*1*/ custom->intro_music_level);
 	play_level(level);
 }
@@ -370,6 +372,7 @@ int play_level_2() {
 		hitp_delta = 0;
 		timers();
 		play_frame();
+		net_game_tick(); // NetPoP
 
 #ifdef USE_REPLAY
 		// At the exact "end of level" frame, preserve the seed to ensure reproducibility,
@@ -401,6 +404,7 @@ int play_level_2() {
 				}
 				#endif
 
+				net_game_level_finished(current_level); // NetPoP
 				return next_level;
 			}
 		}

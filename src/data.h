@@ -67,7 +67,7 @@ extern short start_level INIT(= -1);
 // data:4CE6
 extern byte * guard_palettes;
 // data:4338
-extern chtab_type *chtab_addrs[10];
+extern chtab_type *chtab_addrs[CHTAB_COUNT];
 
 
 #ifdef USE_COPYPROT
@@ -184,16 +184,16 @@ extern back_table_type foretable[200];
 // data:463C
 extern back_table_type backtable[200];
 // data:3D38
-extern midtable_type midtable[50];
+extern midtable_type midtable[MIDTABLE_MAX];
 // data:5F1E
-extern peel_type* peels_table[50];
+extern peel_type* peels_table[MIDTABLE_MAX];
 // data:4D9A
-extern rect_type drects[30];
+extern rect_type drects[DRECTS_MAX];
 
 // data:4CB8
 extern sbyte obj_direction;
 // data:2588
-extern const byte chtab_flip_clip[10] INIT(= {1,0,1,1,1,1,0,0,0,0});
+extern const byte chtab_flip_clip[CHTAB_COUNT] INIT(= {1,0,1,1,1,1,0,0,0,0, 1,1,1,1,1,1,1,1});
 // data:42A6
 extern short obj_clip_left;
 // data:42C6
@@ -205,7 +205,7 @@ extern short obj_clip_bottom;
 // data:34D2
 extern wipetable_type wipetable[300];
 // data:2592
-extern const byte chtab_shift[10] INIT(= {0,1,0,0,0,0,1,1,1,0});
+extern const byte chtab_shift[CHTAB_COUNT] INIT(= {0,1,0,0,0,0,1,1,1,0});
 // data:4354
 extern word need_drects;
 // data:4CC2
@@ -400,9 +400,9 @@ extern word need_full_redraw;
 // data:588E
 extern short n_curr_objs;
 // data:5BAC
-extern objtable_type objtable[50];
+extern objtable_type objtable[OBJTABLE_MAX];
 // data:5F8C
-extern short curr_objs[50];
+extern short curr_objs[OBJTABLE_MAX];
 
 // data:4607
 extern byte obj_xh;

@@ -60,6 +60,10 @@ static uint32_t get_levels_crc(void) {
 	return ~crc;
 }
 
+bool net_game_is_online(void) {
+	return net_config.mode != NET_MODE_OFF;
+}
+
 void net_game_start(void) {
 	char error[256];
 	dat_type* original = open_dat("LEVELS.DAT", 0);
@@ -84,4 +88,274 @@ void net_game_update(void) {
 	char title[200];
 	snprintf(title, sizeof(title), "NetPoP - %s", net_get_status());
 	SDL_SetWindowTitle(window_, title);
+}
+
+// ---- Carrera ----
+
+static bool clock_pending = false; // el proximo inicio de partida debe usar el reloj de la carrera
+
+static void start_race_here(void) {
+	net_race_type race;
+	if (!net_get_race(&race)) return;
+	clock_pending = true;
+	start_level = race.level;
+	dont_reset_time = 0;
+	need_quotes = 0;
+#ifdef USE_MENU
+	if (is_menu_shown) menu_was_closed();
+#endif
+#ifdef USE_FADE
+	if (is_global_fading) {
+		fade_palette_buffer->proc_restore_free(fade_palette_buffer);
+		is_global_fading = 0;
+	}
+#endif
+	start_game(); // no regresa
+}
+
+void net_game_check_race(void) {
+	if (net_config.mode == NET_MODE_CLIENT && net_take_race_start()) start_race_here();
+}
+
+bool net_game_may_start(void) {
+	if (net_config.mode != NET_MODE_CLIENT || net_get_my_id() < 0) return true; // sin sala se puede jugar solo
+	if (net_get_race(NULL)) start_race_here(); // volver a una carrera que sigue en marcha
+	return false;
+}
+
+void net_game_new_game(int level) {
+	if (net_config.mode == NET_MODE_HOST && level > 0 && !demo_mode) {
+		net_race_type race = {.level = (uint8_t)level, .minutes = rem_min, .ticks = rem_tick};
+		net_start_race(&race);
+	}
+	if (clock_pending) {
+		net_race_type race;
+		clock_pending = false;
+		if (net_get_race(&race)) {
+			rem_min = (short)race.minutes;
+			rem_tick = (word)race.ticks;
+		}
+	}
+}
+
+void net_game_level_finished(int level) {
+	if (net_config.mode == NET_MODE_OFF || level == 0) return; // el nivel 0 es la demostracion
+	net_send_level_finished(level);
+	net_game_update(); // la escena siguiente puede tardar: enviarlo ya
+}
+
+// La letra del juego solo tiene caracteres ingleses: cambia las vocales con acento y la ene por las simples.
+static void copy_name_for_game(char* dst, int size, const char* src) {
+	static const char from[] = "áéíóúüñÁÉÍÓÚÜÑ"; // dos bytes cada una
+	static const char to[] = "aeiouunAEIOUUN";
+	int length = 0;
+	while (*src != '\0' && length < size - 1) {
+		byte c = (byte)*src;
+		if (c < 0x80) {
+			dst[length++] = *src++;
+			continue;
+		}
+		char letter = '?';
+		for (int i = 0; to[i] != '\0'; ++i) {
+			if (from[2*i] == src[0] && from[2*i + 1] == src[1]) letter = to[i];
+		}
+		dst[length++] = letter;
+		do ++src; while (((byte)*src & 0xC0) == 0x80);
+	}
+	dst[length] = '\0';
+}
+
+static void show_next_place(void) {
+	static int wait_ticks = 0;
+	if (wait_ticks > 0) {
+		--wait_ticks;
+		return;
+	}
+	net_place_type place;
+	if (!net_take_place(&place)) return;
+	char name[17];
+	char text[64];
+	copy_name_for_game(name, sizeof(name), place.name);
+	// Si el aviso no cabe en la linea de abajo, SDLPoP solo mostraria el final: acorta el nombre hasta que quepa.
+	for (int length = (int)strlen(name); length > 0; --length) {
+		name[length] = '\0';
+		if (place.level != NET_GAME_END) {
+			snprintf(text, sizeof(text), "%s: NIVEL %d, PUESTO %d", name, place.level, place.place);
+		} else if (place.place == 1) {
+			snprintf(text, sizeof(text), "%s GANA LA CARRERA", name);
+		} else {
+			snprintf(text, sizeof(text), "%s LLEGA EN EL PUESTO %d", name, place.place);
+		}
+		if (get_line_width(text, (int)strlen(text)) <= rect_bottom_text.right - rect_bottom_text.left - 4) break;
+	}
+	display_text_bottom(text);
+	text_time_total = 60; // 5 segundos
+	text_time_remaining = 60;
+	wait_ticks = 24;
+}
+
+void net_game_tick(void) {
+	if (net_config.mode == NET_MODE_OFF || current_level == 0) return;
+	net_state_type state = {
+		.level = (uint8_t)current_level,
+		.room = Kid.room,
+		.x = Kid.x,
+		.y = Kid.y,
+		.frame = Kid.frame,
+		.action = Kid.action,
+		.sword = Kid.sword,
+		.direction = Kid.direction,
+		.curr_col = Kid.curr_col,
+		.curr_row = Kid.curr_row,
+	};
+	net_send_state(&state);
+	show_next_place();
+}
+
+// ---- Dibujar a los demas jugadores ----
+
+// Colores de la paleta del Principe que forman la tunica.
+#define TUNIC_LIGHT 15
+#define TUNIC_DARK 7
+
+// Tunica clara y oscura de cada jugador. El anfitrion lleva la original.
+static const SDL_Color tunic_colors[NET_MAX_PLAYERS][2] = {
+	{{252, 252, 216, 255}, {216, 184, 160, 255}}, // blanco
+	{{236,  72,  72, 255}, {168,  40,  48, 255}}, // rojo
+	{{ 96, 144, 252, 255}, { 56,  92, 196, 255}}, // azul
+	{{ 88, 208,  88, 255}, { 48, 144,  56, 255}}, // verde
+	{{252, 224,  64, 255}, {200, 160,  32, 255}}, // amarillo
+	{{200, 104, 240, 255}, {140,  60, 180, 255}}, // morado
+	{{ 72, 224, 224, 255}, { 32, 152, 160, 255}}, // turquesa
+	{{252, 152,  48, 255}, {196, 100,  24, 255}}, // naranja
+};
+
+static void set_tunic(SDL_Palette* palette, int player) {
+	if (palette == NULL || palette->ncolors <= TUNIC_LIGHT) return;
+	SDL_SetPaletteColors(palette, &tunic_colors[player][0], TUNIC_LIGHT, 1);
+	SDL_SetPaletteColors(palette, &tunic_colors[player][1], TUNIC_DARK, 1);
+}
+
+// El jugador local tambien lleva su color, para que todos vean lo mismo.
+static void color_local_kid(void) {
+	static const chtab_type* colored_chtab = NULL;
+	static int colored_player = 0;
+	chtab_type* kid = chtab_addrs[id_chtab_2_kid];
+	int player = MAX(net_get_my_id(), 0);
+	if (kid == NULL || (kid == colored_chtab && player == colored_player)) return;
+	for (int i = 0; i < kid->n_images; ++i) {
+		if (kid->images[i] != NULL) set_tunic(kid->images[i]->format->palette, player);
+	}
+	colored_chtab = kid;
+	colored_player = player;
+}
+
+// Crea la copia del Principe con la tunica de otro color, la primera vez que hace falta.
+static bool prepare_player_sprites(int player) {
+	chtab_type** copy = &chtab_addrs[id_chtab_10_net_players + player];
+	const chtab_type* kid = chtab_addrs[id_chtab_2_kid];
+	if (*copy != NULL) return true;
+	if (kid == NULL) return false;
+	size_t size = sizeof(chtab_type) + kid->n_images * sizeof(image_type*);
+	*copy = calloc(1, size);
+	if (*copy == NULL) return false;
+	(*copy)->n_images = kid->n_images;
+	for (int i = 0; i < kid->n_images; ++i) {
+		if (kid->images[i] == NULL) continue;
+		image_type* image = SDL_DuplicateSurface(kid->images[i]);
+		(*copy)->images[i] = image;
+		if (image == NULL || image->format->palette == NULL) continue;
+		// Paleta propia: la copia podria compartirla con la imagen original.
+		const SDL_Palette* old_palette = kid->images[i]->format->palette;
+		SDL_Palette* palette = SDL_AllocPalette(old_palette->ncolors);
+		if (palette == NULL) continue;
+		SDL_SetPaletteColors(palette, old_palette->colors, 0, old_palette->ncolors);
+		set_tunic(palette, player);
+		SDL_SetSurfacePalette(image, palette);
+		SDL_FreePalette(palette); // la imagen conserva su propia referencia
+	}
+	return true;
+}
+
+typedef struct tile_area_type {
+	short top_row, col_right, col_left;
+} tile_area_type;
+
+// Zona de baldosas que ocupaba cada jugador en el fotograma anterior: hay que volver a dibujarla.
+static const tile_area_type empty_area = {99, -1, 99};
+static tile_area_type previous_areas[NET_MAX_PLAYERS];
+
+static void draw_player(int id, const net_state_type* state) {
+	memset(&Char, 0, sizeof(Char));
+	Char.frame = state->frame;
+	Char.x = state->x;
+	Char.y = state->y;
+	Char.direction = state->direction;
+	Char.curr_col = state->curr_col;
+	Char.curr_row = state->curr_row;
+	Char.action = state->action;
+	Char.room = state->room;
+	Char.sword = state->sword;
+	Char.charid = charid_0_kid;
+	Char.alive = -1;
+
+	// Los mismos pasos que add_kid_to_objtable(), con las imagenes de este jugador.
+	prev_char_top_row = previous_areas[id].top_row;
+	prev_char_col_right = previous_areas[id].col_right;
+	prev_char_col_left = previous_areas[id].col_left;
+	load_fram_det_col();
+	load_frame_to_obj();
+	if (cur_frame.image == 0xFF) return;
+	stuck_lower();
+	set_char_collision();
+	set_objtile_at_char();
+	redraw_at_char();
+	redraw_at_char2();
+	clip_char();
+	previous_areas[id].top_row = prev_char_top_row;
+	previous_areas[id].col_right = prev_char_col_right;
+	previous_areas[id].col_left = prev_char_col_left;
+	obj_chtab = id_chtab_10_net_players + id;
+	add_objtable(2); // se dibuja igual que un guardia
+	add_sword_to_objtable();
+}
+
+void net_game_draw_players(void) {
+	if (net_config.mode == NET_MODE_OFF) return;
+	color_local_kid();
+
+	// La partida local no debe notar que hemos usado sus variables.
+	const char_type saved_char = Char;
+	const frame_type saved_frame = cur_frame;
+	const tile_area_type saved_area = {prev_char_top_row, prev_char_col_right, prev_char_col_left};
+	const short saved_rows[] = {char_col_right, char_col_left, char_top_row, char_bottom_row, char_x_left,
+		char_x_left_coll, char_x_right_coll, char_x_right, char_top_y};
+	const word saved_width = char_width_half, saved_height = char_height;
+
+	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
+		net_state_type state;
+		if (id != net_get_my_id() && net_get_player(id, &state) && state.level == current_level &&
+				state.room == drawn_room && prepare_player_sprites(id)) {
+			draw_player(id, &state);
+		} else {
+			previous_areas[id] = empty_area;
+		}
+	}
+
+	Char = saved_char;
+	cur_frame = saved_frame;
+	prev_char_top_row = saved_area.top_row;
+	prev_char_col_right = saved_area.col_right;
+	prev_char_col_left = saved_area.col_left;
+	char_col_right = saved_rows[0];
+	char_col_left = saved_rows[1];
+	char_top_row = saved_rows[2];
+	char_bottom_row = saved_rows[3];
+	char_x_left = saved_rows[4];
+	char_x_left_coll = saved_rows[5];
+	char_x_right_coll = saved_rows[6];
+	char_x_right = saved_rows[7];
+	char_top_y = saved_rows[8];
+	char_width_half = saved_width;
+	char_height = saved_height;
 }
