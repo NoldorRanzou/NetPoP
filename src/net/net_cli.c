@@ -13,6 +13,8 @@ net_config_type net_config = {
 	.port = NET_DEFAULT_PORT,
 	.player_name = "Player",
 	.room_name = "NetPoP room",
+	.allow_spectators = 1,
+	.max_spectators = 4,
 	.match = {
 		.kills = 10,
 		.minutes = 10,
@@ -39,14 +41,18 @@ static const struct {
 	{"-shield",     &net_config.match.shield,      0,  10},
 	{"-suicide",    &net_config.match.suicide,     0,   1},
 	{"-unarmed",    &net_config.match.unarmed,     0,   1},
+	// The rest are not rules of the match:
+	{"-allowspec",  &net_config.allow_spectators,  0,   1},
+	{"-maxspec",    &net_config.max_spectators,    0,   4},
 };
+#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 2)
 #define MATCH_NUMBER_COUNT ((int)(sizeof(match_numbers) / sizeof(match_numbers[0])))
 
 // In the order of net_potions_type.
 static const char* const potion_names[] = {"all", "original", "healing", "none"};
 
 bool net_match_is_valid(const net_match_type* match) {
-	for (int i = 0; i < MATCH_NUMBER_COUNT; ++i) {
+	for (int i = 0; i < MATCH_RULE_COUNT; ++i) {
 		// The table points to net_config: look at the same place of "match".
 		int value = *(const int*)((const char*)match + ((const char*)match_numbers[i].value - (const char*)&net_config.match));
 		if (value < match_numbers[i].min || value > match_numbers[i].max) return false;
@@ -203,6 +209,10 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 	}
 	if (net_config.spectate && !want_host && !want_connect) {
 		snprintf(error, error_size, "-spectate needs -connect or -host.");
+		return false;
+	}
+	if (net_config.spectate && want_host && (!net_config.allow_spectators || net_config.max_spectators == 0)) {
+		snprintf(error, error_size, "The host can't use -spectate if spectators are not allowed (-allowspec 0 or -maxspec 0).");
 		return false;
 	}
 	if (want_host) net_config.mode = NET_MODE_HOST;

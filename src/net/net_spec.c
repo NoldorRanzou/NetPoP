@@ -165,10 +165,28 @@ static void begin_watching(void) {
 	hide_kid();
 }
 
-static int count_players(void) {
-	int count = 0;
-	for (int id = 0; id < NET_MAX_PLAYERS; ++id) count += is_player(id);
-	return count;
+static void refuse(const char* text) {
+	toggle_wanted = false;
+	net_game_show_message("", text);
+}
+
+// "forced": the host has already decided it.
+static bool may_start_watching(bool forced) {
+	int max = net_get_max_spectators();
+	if (forced || net_count_spectators() < max) return true;
+	refuse(max == 0 ? "SPECTATORS ARE NOT ALLOWED" : "TOO MANY SPECTATORS");
+	return false;
+}
+
+static bool may_stop_watching(bool forced) {
+	char text[48];
+	if (forced) return true;
+	if (net_count_players() >= net_get_max_players()) {
+		snprintf(text, sizeof(text), "THERE ARE ALREADY %d PLAYERS", net_get_max_players());
+		refuse(text);
+		return false;
+	}
+	return !net_is_deathmatch() || watching_frames >= RETURN_FRAMES; // if it is too soon, later
 }
 
 static void start_watching(void) {
@@ -183,13 +201,6 @@ static void start_watching(void) {
 }
 
 static void stop_watching(void) {
-	if (net_shares_level() && !net_is_deathmatch() && count_players() >= NET_MAX_COOP_PLAYERS) {
-		toggle_wanted = false;
-		net_game_show_message("", "THERE ARE ALREADY 4 PLAYERS");
-		return;
-	}
-	if (net_is_deathmatch() && watching_frames < RETURN_FRAMES) return; // later
-	toggle_wanted = false;
 	net_set_spectator(false);
 	watching = false;
 	show_hp(0, 0);
@@ -233,12 +244,12 @@ void net_spec_tick(void) {
 		return;
 	}
 	if (!can_watch()) return;
-	if (toggle_wanted && next_level == current_level) {
-		if (watching) {
-			stop_watching();
-		} else {
+	bool forced = watching != net_is_spectator(net_get_my_id());
+	if ((toggle_wanted || forced) && next_level == current_level) {
+		if (watching ? may_stop_watching(forced) : may_start_watching(forced)) {
 			toggle_wanted = false;
-			start_watching();
+			if (watching) stop_watching();
+			else start_watching();
 		}
 	}
 	if (watching) {

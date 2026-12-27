@@ -64,6 +64,12 @@ module.exports = function () {
                 connect: {order: -100, modeSupport: multi, type: 'static', for: 'client-only-private',
                     value: c => ['-connect', `${c.GameRoom.DestIp}:${c.GameRoom.DestPort}`]},
 
+                // The host's choice. Those left empty use NetPoP's default value.
+                allowspec: {order: 30, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Allow Spectators', optional: true,
+                    description: 'People can watch the game without playing. Default: on',
+                    value: c => ['-allowspec', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},
+                maxspec: number(31, '-maxspec', 'Max Spectators', 0, 4, 1, 'How many people can watch at the same time. Default: 4'),
+
                 ...(mode === 'deathmatch' ? matchParameters : {}),
 
                 // With "res", NukemNet sends the file to players who don't have it
@@ -81,9 +87,9 @@ module.exports = function () {
         name: 'Prince of Persia (NetPoP)',
         get: [],
         executables: {
-            netpop: makeExec('NetPoP - Race (up to 8)', 8, 'race'),
-            netpopcoop: makeExec('NetPoP - Co-op campaign (4 players + spectators)', 8, 'coop'),
-            netpopdm: makeExec('NetPoP - Deathmatch (2 to 8)', 8, 'deathmatch'),
+            netpop: makeExec('NetPoP - Race (8 players + 4 spectators)', 12, 'race'),
+            netpopcoop: makeExec('NetPoP - Co-op campaign (4 players + 4 spectators)', 8, 'coop'),
+            netpopdm: makeExec('NetPoP - Deathmatch (8 players + 4 spectators)', 12, 'deathmatch'),
         },
     };
 };

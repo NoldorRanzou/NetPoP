@@ -15,13 +15,13 @@ the host answers WELCOME, or disconnects it with one of the REASON_* codes.
 #include <string.h>
 
 #define PROTOCOL_MAGIC 0x504F504Eu // "NPOP"
-#define PROTOCOL_VERSION 6
+#define PROTOCOL_VERSION 7
 
 enum { CHANNEL_UNRELIABLE = 0, CHANNEL_RELIABLE = 1, CHANNEL_COUNT = 2 };
 
 enum {
 	PKT_HELLO = 1,     // client -> host: magic, version, levels crc, spectator, name
-	PKT_WELCOME,       // host -> client: your number, mode, room, player list
+	PKT_WELCOME,       // host -> client: your number, mode, max. spectators, room, player list
 	PKT_PLAYER_JOINED, // host -> clients: number, spectator, name
 	PKT_PLAYER_LEFT,   // host -> clients: number
 	PKT_STATE,         // client -> host: position. Unreliable channel
@@ -40,7 +40,7 @@ enum {
 	REASON_NONE = 0, // normal exit or connection lost
 	REASON_FULL,
 	REASON_VERSION,
-	REASON_UNUSED,
+	REASON_NO_SPECTATORS,
 	REASON_BAD_DATA,
 };
 
@@ -89,6 +89,7 @@ static net_place_type places[16];
 static int place_count = 0;
 
 static net_game_mode_type game_mode = NET_GAME_RACE;
+static int max_spectators = 0;
 static net_event_type events[512];
 static int event_count = 0;
 static uint16_t events_sent = 0; // only used by the client
@@ -96,8 +97,8 @@ static net_snapshot_type pending_snapshot;
 static uint16_t snapshot_events; // how many of our events it includes
 static bool has_snapshot = false;
 
-static int max_players(void) { // without the spectators
-	return game_mode == NET_GAME_COOP ? NET_MAX_COOP_PLAYERS : NET_MAX_PLAYERS;
+int net_get_max_players(void) {
+	return game_mode == NET_GAME_COOP ? NET_MAX_COOP_PLAYERS : NET_MAX_PLAYING;
 }
 
 // ---- Status messages ----
@@ -112,21 +113,29 @@ static void set_status(const char* format, ...) {
 	fflush(stdout);
 }
 
-static int count_players(void) {
+int net_get_max_spectators(void) {
+	return max_spectators;
+}
+
+int net_count_players(void) {
 	int count = 0;
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) count += players[i].active && !players[i].spectator;
 	return count;
 }
 
+int net_count_spectators(void) {
+	int count = 0;
+	for (int i = 0; i < NET_MAX_PLAYERS; ++i) count += players[i].active && players[i].spectator;
+	return count;
+}
+
 static void show_room_status(void) {
-	int count = count_players();
-	int spectators = 0;
+	int spectators = net_count_spectators();
 	char watching[24] = "";
-	for (int i = 0; i < NET_MAX_PLAYERS; ++i) spectators += players[i].active && players[i].spectator;
 	if (spectators > 0) snprintf(watching, sizeof(watching), " + %d watching", spectators);
 	const char* hint = "";
 	if (!race.active) hint = (my_id == 0) ? " - Press any key to start" : " - Waiting for the host";
-	set_status("%s (%d/%d%s)%s", room_name, count, max_players(), watching, hint);
+	set_status("%s (%d/%d%s)%s", room_name, net_count_players(), net_get_max_players(), watching, hint);
 }
 
 // ---- Writing and reading packets. Numbers are always little-endian. ----
@@ -426,6 +435,10 @@ static int find_player(const ENetPeer* peer) {
 	return -1;
 }
 
+static bool has_room_for(bool spectator) {
+	return spectator ? net_count_spectators() < max_spectators : net_count_players() < net_get_max_players();
+}
+
 static void host_receive(ENetPeer* peer, buffer_type* in) {
 	uint8_t type = get_u8(in);
 	int sender = find_player(peer);
@@ -462,9 +475,14 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 		} else if (type == PKT_SPECTATOR) {
 			get_u8(in);
 			bool spectator = get_u8(in) != 0;
-			if (in->error) return;
-			set_spectator(sender, spectator);
+			if (in->error || spectator == players[sender].spectator) return;
 			buffer_type out = {0};
+			if (!has_room_for(spectator)) { // somebody else was faster
+				put_spectator(&out, sender);
+				send_to(peer, &out);
+				return;
+			}
+			set_spectator(sender, spectator);
 			put_spectator(&out, sender);
 			send_to_others(&out, sender);
 		}
@@ -483,11 +501,12 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	get_text(in, name, sizeof(name));
 	if (in->error) { enet_peer_disconnect(peer, REASON_BAD_DATA); return; }
 
+	if (spectator && !has_room_for(true)) { enet_peer_disconnect(peer, REASON_NO_SPECTATORS); return; }
+	if (!spectator && !has_room_for(false)) spectator = true; // maybe there is still room to watch
 	int id = 0;
 	while (id < NET_MAX_PLAYERS && players[id].active) ++id;
-	if (id == NET_MAX_PLAYERS) { enet_peer_disconnect(peer, REASON_FULL); return; }
+	if (id == NET_MAX_PLAYERS || !has_room_for(spectator)) { enet_peer_disconnect(peer, REASON_FULL); return; }
 
-	if (count_players() >= max_players()) spectator = true; // there is still room to watch
 	players[id].active = true;
 	players[id].spectator = spectator;
 	players[id].peer = peer;
@@ -497,6 +516,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	put_u8(&out, PKT_WELCOME);
 	put_u8(&out, (uint8_t)id);
 	put_u8(&out, (uint8_t)game_mode);
+	put_u8(&out, (uint8_t)max_spectators);
 	put_text(&out, room_name);
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
 		if (!players[i].active) continue;
@@ -584,6 +604,7 @@ static void client_receive(buffer_type* in) {
 		char new_room[NET_ROOM_SIZE];
 		int id = get_u8(in);
 		int mode = get_u8(in);
+		int new_max = get_u8(in);
 		get_text(in, new_room, sizeof(new_room));
 		while (!in->error && in->pos < in->size) {
 			int i = get_u8(in);
@@ -597,6 +618,7 @@ static void client_receive(buffer_type* in) {
 		memcpy(room_name, new_room, sizeof(room_name));
 		my_id = id;
 		game_mode = (net_game_mode_type)mode;
+		max_spectators = new_max;
 		enet_peer_timeout(server_peer, 0, 0, 0); // back to ENet's normal timeouts
 		printf("[net] Connected as player %d\n", my_id);
 		show_room_status();
@@ -661,7 +683,8 @@ static void client_receive(buffer_type* in) {
 	} else if (type == PKT_SPECTATOR && my_id >= 0) {
 		int id = get_u8(in);
 		bool spectator = get_u8(in) != 0;
-		if (in->error || id >= NET_MAX_PLAYERS || id == my_id || !players[id].active) return;
+		// If it is about us, the host didn't let us change.
+		if (in->error || id >= NET_MAX_PLAYERS || !players[id].active) return;
 		set_spectator(id, spectator);
 	} else if (type == PKT_LEVEL && my_id >= 0) {
 		int index = get_u8(in);
@@ -683,6 +706,7 @@ static void client_disconnected(uint32_t reason) {
 	game_mode = NET_GAME_RACE;
 	switch (reason) {
 		case REASON_FULL:     set_status("Could not join: the room is full"); break;
+		case REASON_NO_SPECTATORS: set_status("Could not join: there is no room for spectators"); break;
 		case REASON_VERSION:  set_status("Could not join: the host uses a different version of NetPoP"); break;
 		case REASON_BAD_DATA: set_status("Could not join: the host refused the connection"); break;
 		default:
@@ -709,7 +733,7 @@ bool net_start(const net_levels_type* levels, char* error, int error_size) {
 	if (net_config.mode == NET_MODE_HOST) {
 		address.host = ENET_HOST_ANY;
 		// The host doesn't connect to itself, so there is one spare slot.
-		// It is used to answer "room full" to the 9th player.
+		// It is used to answer "room full" to whoever comes when all the others are taken.
 		host = enet_host_create(&address, NET_MAX_PLAYERS, CHANNEL_COUNT, 0, 0);
 		if (host == NULL) {
 			enet_deinitialize();
@@ -718,6 +742,7 @@ bool net_start(const net_levels_type* levels, char* error, int error_size) {
 		}
 		my_id = 0;
 		game_mode = net_config.game_mode;
+		max_spectators = net_config.allow_spectators ? net_config.max_spectators : 0;
 		players[0].active = true;
 		players[0].spectator = net_config.spectate;
 		memcpy(players[0].name, net_config.player_name, sizeof(players[0].name));

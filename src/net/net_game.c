@@ -269,7 +269,7 @@ static void show_next_place(void) {
 	net_place_type place;
 	if (!net_take_place(&place)) return;
 	char text[64];
-	const char* ordinal = place.place == 1 ? "ST" : place.place == 2 ? "ND" : place.place == 3 ? "RD" : "TH"; // at most 8 players
+	const char* ordinal = place.place == 1 ? "ST" : place.place == 2 ? "ND" : place.place == 3 ? "RD" : "TH";
 	if (place.level != NET_GAME_END) {
 		snprintf(text, sizeof(text), ": LEVEL %d, %d%s PLACE", place.level, place.place, ordinal);
 	} else if (place.place == 1) {
@@ -385,6 +385,10 @@ static const SDL_Color tunic_colors[NET_MAX_PLAYERS][2] = {
 	{{200, 104, 240, 255}, {140,  60, 180, 255}}, // purple
 	{{ 72, 224, 224, 255}, { 32, 152, 160, 255}}, // turquoise
 	{{252, 152,  48, 255}, {196, 100,  24, 255}}, // orange
+	{{252, 156, 204, 255}, {204,  92, 148, 255}}, // pink
+	{{176, 224, 120, 255}, {116, 164,  64, 255}}, // lime
+	{{176, 120,  72, 255}, {120,  76,  40, 255}}, // brown
+	{{160, 164, 176, 255}, {104, 108, 120, 255}}, // gray
 };
 
 static void set_tunic(SDL_Palette* palette, int player) {

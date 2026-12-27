@@ -56,6 +56,8 @@ typedef struct net_config_type {
 	bool spectate; // -spectate: start watching instead of playing
 	// Only the host's choices count:
 	net_game_mode_type game_mode; // -mode
+	int allow_spectators; // -allowspec: 0 = nobody can watch
+	int max_spectators;   // -maxspec
 	net_match_type match;
 } net_config_type;
 
