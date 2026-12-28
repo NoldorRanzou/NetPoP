@@ -33,7 +33,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #define SDLPOP_VERSION "1.24 RC"
 // NetPoP: numbers separated by dots. A release on GitHub has the tag "v" + this.
 #ifndef NETPOP_VERSION
-#define NETPOP_VERSION "0.17"
+#define NETPOP_VERSION "0.18"
 #endif
 #define NETPOP_REPOSITORY "NoldorRanzou/NetPoP"
 #define NETPOP_AUTHOR "Noldor Ranzou"

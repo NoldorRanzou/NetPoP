@@ -45,6 +45,7 @@ enum {
 	PKT_RACE_STOP,     // host -> clients: the match has ended, back to the lobby. Version 0.12 ignores it
 	PKT_TEXT,          // host -> clients: a line for the chat. Version 0.10 ignores it
 	PKT_MAP,           // host -> clients: name of this map and of the next one. Version 0.10 ignores it
+	PKT_PINGS,         // host -> clients: for each player: number, ping. Unreliable channel. Version 0.17 ignores it
 };
 
 enum {
@@ -59,6 +60,7 @@ enum {
 };
 
 #define HELLO_TIMEOUT_MS 5000
+#define PING_INTERVAL_MS 2000 // how often the host tells everybody the pings
 #define STATE_TIMEOUT_MS 2000 // after this long without news (pause, cutscene...) the player is not drawn
 // Launchers such as NukemNet start all games almost at once: give the host some time.
 #define CONNECT_TIMEOUT_MS 30000
@@ -88,6 +90,8 @@ typedef struct player_type {
 	uint16_t events_received; // only used by the host
 	int chat_credit; // messages that they can send now
 	enet_uint32 chat_time;
+	bool has_ping;
+	uint16_t ping;
 } player_type;
 
 static ENetHost* host = NULL;
@@ -1052,6 +1056,23 @@ static void host_drop_silent_peers(void) {
 	}
 }
 
+static void host_send_pings(void) {
+	static enet_uint32 last_time = 0;
+	if (enet_time_get() - last_time < PING_INTERVAL_MS) return;
+	last_time = enet_time_get();
+	buffer_type out = {0};
+	put_u8(&out, PKT_PINGS);
+	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
+		if (!players[id].active) continue;
+		enet_uint32 ping = players[id].peer == NULL ? 0 : players[id].peer->roundTripTime;
+		players[id].ping = (uint16_t)(ping < 9999 ? ping : 9999);
+		players[id].has_ping = true;
+		put_u8(&out, (uint8_t)id);
+		put_u16(&out, players[id].ping);
+	}
+	send_to_others_on_channel(&out, 0, CHANNEL_UNRELIABLE);
+}
+
 // ---- Client ----
 
 static void client_send_hello(void) {
@@ -1164,6 +1185,14 @@ static void client_receive(buffer_type* in) {
 		if (!in->error) change_map(name, next);
 	} else if (type == PKT_STANDINGS && my_id >= 0) {
 		receive_standings(in);
+	} else if (type == PKT_PINGS && my_id >= 0) {
+		while (in->pos < in->size) {
+			int id = get_u8(in);
+			uint16_t ping = get_u16(in);
+			if (in->error || id >= NET_MAX_PLAYERS || !players[id].active) continue;
+			players[id].ping = ping;
+			players[id].has_ping = true;
+		}
 	} else if (type == PKT_EVENT && my_id >= 0) {
 		net_event_type event;
 		if (get_event(in, &event) && event.player != my_id) add_event(&event);
@@ -1590,8 +1619,14 @@ static void update_network(void) {
 	if (is_host) {
 		if (race.active && net_count_players() >= 2) race.had_rivals = true;
 		host_drop_silent_peers();
+		host_send_pings();
 		net_lobby_announce(host);
 	}
+}
+
+int net_get_ping(int id) {
+	if (id < 0 || id >= NET_MAX_PLAYERS || !players[id].active || !players[id].has_ping) return -1;
+	return players[id].ping;
 }
 
 void net_shutdown(void) {

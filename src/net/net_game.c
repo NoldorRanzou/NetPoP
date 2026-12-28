@@ -1002,6 +1002,18 @@ static void color_local_kid(void) {
 	}
 }
 
+bool net_game_knows_pings(void) {
+	return net_get_ping(net_get_my_id()) >= 0;
+}
+
+void net_game_draw_ping(const rect_type* line, int id) {
+	char text[16] = "-";
+	int ping = net_get_ping(id);
+	if (ping >= 0) snprintf(text, sizeof(text), "%d", MIN(ping, 999));
+	int color = ping < 0 ? color_8_darkgray : ping < 100 ? color_10_brightgreen : ping < 200 ? color_14_brightyellow : color_12_brightred;
+	show_text_with_color(line, halign_right, valign_top, text, color);
+}
+
 // Creates the copy of the Prince with a different tunic color, the first time it is needed.
 static bool prepare_player_sprites(int tunic) {
 	chtab_type** copy = &chtab_addrs[id_chtab_10_net_players + tunic];

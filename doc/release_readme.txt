@@ -112,7 +112,8 @@ Y                chat only with your team. Spectators chat with each other
 F4               change your name
 F7               change your team, in Team Deathmatch
 F8               watch, or play again. While watching, Left and Right change the player
-Tab              score, in deathmatch and in a race: places, levels and matches won
+Tab              score, in deathmatch and in a race: places, levels, matches won and ping
+                 (the delay with the host in milliseconds. The lower, the better)
 
 The menu (Esc) stops the game for everybody in co-op, and only for you in a race.
 In deathmatch nothing stops: you stay where you are, and the others can hurt you while

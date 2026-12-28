@@ -268,6 +268,10 @@ void net_send_text(int id, const char* text);
 void net_kick(int id, bool is_banned);
 
 bool net_get_standing(int id, net_standing_type* standing);
+
+// Milliseconds that a message takes to go from the host to the player and back. 0 for the host itself.
+// -1 if it isn't known: just joined, a host before version 0.18, or a demo.
+int net_get_ping(int id);
 int net_get_team_wins(int team);
 
 // Host: somebody has won the match. "winner" is -1 if it was a team, and "team" is 0 if it was a player.

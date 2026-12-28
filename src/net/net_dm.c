@@ -727,7 +727,9 @@ void net_dm_draw_scores(rect_type* drawn_rect) {
 		order[i] = id;
 	}
 	char text[48];
-	rect_type box = {30, 50, (short)(30 + 22 + 12 * count + (teams ? 14 : 0) + 11), 270};
+	bool pings = net_game_knows_pings();
+	short half_ping = pings ? PING_COLUMN_WIDTH / 2 : 0;
+	rect_type box = {30, (short)(50 - half_ping), (short)(30 + 22 + 12 * count + (teams ? 14 : 0) + 11), (short)(270 + half_ping)};
 	draw_rect_with_alpha(&box, color_0_black, 176);
 	rect_type line = {(short)(box.top + 5), (short)(box.left + 8), (short)(box.top + 15), (short)(box.right - 8)};
 	char next_map[NET_MAP_NAME_SIZE];
@@ -753,6 +755,10 @@ void net_dm_draw_scores(rect_type* drawn_rect) {
 	}
 	line.top += 11;
 	line.bottom += 11;
+	if (pings) {
+		show_text_with_color(&line, halign_right, valign_top, "PING", color_8_darkgray);
+		line.right -= PING_COLUMN_WIDTH;
+	}
 	rect_type points = line;
 	points.right -= 34;
 	show_text_with_color(&points, halign_right, valign_top, "KILLS", color_8_darkgray);
@@ -777,6 +783,11 @@ void net_dm_draw_scores(rect_type* drawn_rect) {
 		net_get_standing(id, &standing);
 		snprintf(text, sizeof(text), "%d", standing.wins);
 		show_text_with_color(&line, halign_right, valign_top, text, color);
+		if (pings) {
+			rect_type ping = line;
+			ping.right += PING_COLUMN_WIDTH;
+			net_game_draw_ping(&ping, id);
+		}
 	}
 	*drawn_rect = box;
 }

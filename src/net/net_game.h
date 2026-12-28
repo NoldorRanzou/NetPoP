@@ -56,6 +56,11 @@ bool net_game_block_quicksave(void);
 
 // Co-op: while somebody has the game paused, nobody can go on.
 void net_game_set_paused(bool paused);
+
+// The column of the pings, the last one of both score tables.
+#define PING_COLUMN_WIDTH 34
+bool net_game_knows_pings(void); // false: don't draw it. In demos, and with hosts before version 0.18
+void net_game_draw_ping(const rect_type* line, int id);
 void net_game_wait_while_paused(void);
 
 // Loads a level sent by the host. Returns false if we must use our own file.

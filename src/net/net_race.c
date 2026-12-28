@@ -106,10 +106,16 @@ void net_race_draw_table(rect_type* drawn_rect) {
 	}
 	const char* footer = get_footer();
 	char text[48];
-	rect_type box = {30, 45, (short)(30 + 24 + 12 * count + (footer[0] != '\0' ? 14 : 0)), 275};
+	bool pings = net_game_knows_pings();
+	short half_ping = pings ? PING_COLUMN_WIDTH / 2 : 0;
+	rect_type box = {30, (short)(45 - half_ping), (short)(30 + 24 + 12 * count + (footer[0] != '\0' ? 14 : 0)), (short)(275 + half_ping)};
 	draw_rect_with_alpha(&box, color_0_black, 192);
 	rect_type line = {(short)(box.top + 5), (short)(box.left + 8), (short)(box.top + 15), (short)(box.right - 8)};
 	show_text_with_color(&line, halign_center, valign_top, is_race_over() ? "RACE RESULTS" : "RACE", color_14_brightyellow);
+	if (pings) {
+		show_text_with_color(&line, halign_right, valign_top, "PING", color_8_darkgray);
+		line.right -= PING_COLUMN_WIDTH;
+	}
 	show_text_with_color(&line, halign_right, valign_top, "WINS", color_8_darkgray);
 	line.top += 3;
 	line.bottom += 3;
@@ -136,8 +142,14 @@ void net_race_draw_table(rect_type* drawn_rect) {
 		show_text_with_color(&result, halign_right, valign_top, text, s->done_level == NET_GAME_END ? color_10_brightgreen : color);
 		snprintf(text, sizeof(text), "%d", s->wins);
 		show_text_with_color(&line, halign_right, valign_top, text, color);
+		if (pings) {
+			rect_type ping = line;
+			ping.right += PING_COLUMN_WIDTH;
+			net_game_draw_ping(&ping, id);
+		}
 	}
 	if (footer[0] != '\0') {
+		line.right = (short)(box.right - 8);
 		line.top += 15;
 		line.bottom += 15;
 		show_text_with_color(&line, halign_center, valign_top, footer, color_14_brightyellow);
