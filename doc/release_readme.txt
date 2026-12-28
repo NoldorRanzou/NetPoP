@@ -89,7 +89,8 @@ Yellow           strength: your next hit takes two points
 Cyan             shield for 10 seconds: swords don't hurt you, and neither does poison
 Magenta          shadow for 15 seconds: the others hardly see you, and their swords, the
                  spikes, the chompers and the loose floors go through you. Poison and
-                 falls from high up still hurt or kill, also if you fall on spikes
+                 falls from high up still hurt or kill, also if you fall on spikes.
+                 It ends when you strike with the sword
 Blue             poison, or opens a gate
 
 

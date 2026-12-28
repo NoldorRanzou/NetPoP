@@ -342,6 +342,10 @@ static void send_my_strike(void) {
 	int frame = is_strike ? Kid.frame : 0;
 	if (is_strike && frame != last_strike_frame && Kid.room != 0) {
 		spawn_shield = 0; // no attacking from behind it
+		if (shadow > 0) { // the same
+			shadow = 0;
+			net_game_show_message("", "THE SHADOW IS GONE");
+		}
 		SEND(EV_STRIKE, Kid.room, Kid.x, (byte)Kid.curr_row, (byte)Kid.direction, (byte)frame, is_strong);
 	}
 	last_strike_frame = frame;
