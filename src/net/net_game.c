@@ -93,6 +93,11 @@ bool net_game_save_config(void) {
 	return get_config_path(path, sizeof(path)) && net_config_save(fopen(path, "w"));
 }
 
+bool net_game_save_updates(void) {
+	char path[POP_MAX_PATH];
+	return get_config_path(path, sizeof(path)) && net_config_save_updates(path);
+}
+
 // Version 0.9 still used the names of SDLPoP: keep the settings of the player.
 static void rename_old_files(void) {
 #ifdef _WIN32
@@ -124,7 +129,10 @@ void net_game_parse_options(int* argc, char** argv) {
 		if (is_new_server) net_config_save(fopen(path, "w")); // so that its owner sees what can be changed
 	}
 	if (!net_cli_parse(argc, argv, error, sizeof(error))) fail(error);
-	if (net_config.dedicated) prepare_server();
+	if (net_config.dedicated) {
+		net_update_supervise_server();
+		prepare_server();
+	}
 }
 
 dat_type* net_game_open_levelset(void) {
@@ -590,6 +598,7 @@ void net_game_update(void) {
 		net_send_state(&last_state);
 	}
 	bool changed = net_update();
+	net_update_server_tick();
 	update_options();
 	net_demo_update();
 	net_vote_update();

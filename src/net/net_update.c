@@ -3,7 +3,8 @@ NetPoP: automatic updates.
 This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 The new version is the latest release of the repository on GitHub. It must have the tag "v<version>" and
-the file "NetPoP-<version>-win64.zip", as made by tools/make_release.sh. The connection is encrypted, and the
+the file "NetPoP-<version>-win64.zip", as made by tools/make_release.sh. A folder without NetPoP.exe uses
+"NetPoP-Server-<version>-win64.zip" instead. The connection is encrypted, and the
 file is only used if it has the SHA-256 that GitHub gives for it.
 
 Everything happens in the folder "netpop-update", next to the program:
@@ -11,6 +12,8 @@ Everything happens in the folder "netpop-update", next to the program:
 	new          its files
 	old          the files that were replaced. Windows allows moving a program that is running, but not deleting it:
 	             the next start deletes them.
+	kept         like "old", but they may be in use for months: the first process of a dedicated server is never
+	             replaced, only the one that has the room
 	installing   it only exists while the files are being replaced. If it is still there at the start, something
 	             interrupted it, and the old files are put back.
 */
@@ -27,6 +30,12 @@ byte net_update_enabled = 1;
 void net_update_start(void) {}
 void net_update_setting_changed(void) {}
 void net_update_tick(void) {}
+void net_update_supervise_server(void) {}
+void net_update_server_tick(void) {}
+void net_update_turn_on(bool on) {
+	net_update_enabled = net_config.updates = on;
+	net_game_save_updates();
+}
 const char* net_update_get_text(void) { return ""; }
 
 #else
@@ -48,6 +57,15 @@ const char* net_update_get_text(void) { return ""; }
 #define MAX_PACKAGE_SIZE (300 * 1024 * 1024)
 #define TIMEOUT_MS 15000
 #define CLEAN_TRIES 20
+#ifdef NETPOP_UPDATE_TEST
+#define SERVER_INTERVAL_MS 8000
+#define SERVER_EMPTY_MS 3000
+#else
+#define SERVER_INTERVAL_MS (6 * 60 * 60 * 1000) // how often a dedicated server looks for a new version
+#define SERVER_EMPTY_MS 30000 // whoever has lost the connection may be coming back
+#endif
+#define WORKER_VARIABLE L"NETPOP_SERVER_WORKER"
+#define WORKER_UPDATED 75 // exit code of the process with the room: open the new version
 
 typedef enum {
 	STATE_NONE,        // nothing to do, or nothing could be done
@@ -65,6 +83,8 @@ static wchar_t game_folder[PATH_SIZE]; // with a backslash at the end
 static wchar_t work_folder[PATH_SIZE];
 static HANDLE lock = INVALID_HANDLE_VALUE; // so that two games of the same folder don't update at the same time
 static bool saved_choice = true;
+static bool is_worker = false; // the process of a dedicated server that has the room
+static Uint32 check_time;
 
 // ---- Files ----
 
@@ -148,7 +168,17 @@ static bool clean(void) {
 		DeleteFileW(marker);
 	}
 	for (int i = 0; i < CLEAN_TRIES; ++i) {
-		if (delete_tree(work_folder)) return true;
+		static const wchar_t* const names[] = {L"new", L"old", L"package.zip"};
+		bool ok = true;
+		for (int j = 0; j < COUNT(names); ++j) {
+			wchar_t path[PATH_SIZE];
+			if (!join_path(path, work_folder, names[j])) return false;
+			if (path_exists(path) && !DeleteFileW(path)) ok = delete_tree(path) && ok;
+		}
+		if (ok) {
+			delete_tree(work_folder); // "kept" may still be in use
+			return true;
+		}
 		if (SDL_AtomicGet(&cancelled)) return false;
 		SDL_Delay(500);
 	}
@@ -334,20 +364,36 @@ static bool extract(void) {
 	return code == 0;
 }
 
+static bool has_only_server(void) {
+	wchar_t path[PATH_SIZE];
+	return join_path(path, game_folder, L"NetPoP.exe") && !path_exists(path);
+}
+
+static void get_package_name(char* name, size_t size, const char* version) {
+	snprintf(name, size, "NetPoP-%s%s-win64", has_only_server() ? "Server-" : "", version);
+}
+
 // The package has a single folder with everything inside.
 static bool get_new_folder(wchar_t* folder) {
-	wchar_t path[PATH_SIZE], name[64];
-	MultiByteToWideChar(CP_UTF8, 0, new_version, -1, path, COUNT(path));
-	_snwprintf(name, COUNT(name), L"new\\NetPoP-%ls-win64", path);
-	return join_path(folder, work_folder, name) && join_path(path, folder, L"NetPoP.exe") && path_exists(path);
+	wchar_t path[PATH_SIZE], wide_name[64];
+	char name[64];
+	get_package_name(name, sizeof(name), new_version);
+	return MultiByteToWideChar(CP_UTF8, 0, name, -1, wide_name, COUNT(wide_name)) > 0
+		&& join_path(path, work_folder, L"new") && join_path(folder, path, wide_name)
+		&& join_path(path, folder, has_only_server() ? L"NetPoP-Server.exe" : L"NetPoP.exe") && path_exists(path);
+}
+
+// The folder of the source code is not touched: it would get mixed with the files of the package.
+static bool is_source_folder(void) {
+	wchar_t path[PATH_SIZE];
+	return !join_path(path, game_folder, L".git") || path_exists(path);
 }
 
 static state_type look_for_update(void) {
-	char tag[24], file_name[64], url[256], sha256[65];
+	char tag[24], file_name[80], package_name[64], url[256], sha256[65];
 	wchar_t path[PATH_SIZE];
 	size_t size = 0;
-	// The folder of the source code is not touched: it would get mixed with the files of the package.
-	bool can_install = !net_config.dedicated && join_path(path, game_folder, L".git") && !path_exists(path) && take_lock();
+	bool can_install = (!net_config.dedicated || is_worker) && !is_source_folder() && take_lock();
 	if (can_install && !clean()) return STATE_NONE; // the next time
 
 	info_type info = {.text = malloc(MAX_INFO_SIZE + 1)};
@@ -361,7 +407,8 @@ static state_type look_for_update(void) {
 		found = version[0] != '\0' && strspn(version, "0123456789.") == strlen(version) && is_newer(version, NETPOP_VERSION);
 	}
 	if (found) {
-		snprintf(file_name, sizeof(file_name), "NetPoP-%s-win64.zip", version);
+		get_package_name(package_name, sizeof(package_name), version);
+		snprintf(file_name, sizeof(file_name), "%s.zip", package_name);
 		snprintf(url, sizeof(url), "%s/%s/%s", DOWNLOAD_URL, tag, file_name);
 		snprintf(new_version, sizeof(new_version), "%s", version);
 		found = find_package(info.text, file_name, &size, sha256);
@@ -376,7 +423,10 @@ static state_type look_for_update(void) {
 		&& join_path(path, work_folder, L"new") && make_folder(path)
 		&& join_path(path, work_folder, L"package.zip") && download_package(url, path, size, sha256)
 		&& extract() && get_new_folder(path);
-	if (ok) return STATE_READY;
+	if (ok) {
+		if (is_worker) net_log("NetPoP %s will be installed when nobody is in the room", new_version);
+		return STATE_READY;
+	}
 	if (SDL_AtomicGet(&cancelled)) return STATE_NONE;
 	net_log("Could not download the update");
 	return STATE_ONLY_NOTICE;
@@ -398,18 +448,23 @@ static void start_thread(void) {
 	SDL_AtomicSet(&cancelled, 0);
 	SDL_AtomicSet(&state, STATE_NONE);
 	SDL_AtomicSet(&percent, 0);
+	check_time = SDL_GetTicks();
 	thread = SDL_CreateThread(update_thread, "update", NULL);
+}
+
+static bool find_folders(void) {
+	DWORD length = GetModuleFileNameW(NULL, game_folder, PATH_SIZE);
+	if (length == 0 || length >= PATH_SIZE) return false;
+	wchar_t* end = wcsrchr(game_folder, L'\\');
+	if (end == NULL) return false;
+	end[1] = L'\0';
+	return join_path(work_folder, game_folder, L"netpop-update");
 }
 
 void net_update_start(void) {
 	net_update_enabled = net_config.updates != 0;
 	saved_choice = net_update_enabled;
-	DWORD length = GetModuleFileNameW(NULL, game_folder, PATH_SIZE);
-	if (length == 0 || length >= PATH_SIZE) return;
-	wchar_t* end = wcsrchr(game_folder, L'\\');
-	if (end == NULL) return;
-	end[1] = L'\0';
-	if (!join_path(work_folder, game_folder, L"netpop-update")) return;
+	if (!find_folders()) return;
 	if (net_update_enabled) start_thread();
 }
 
@@ -438,6 +493,91 @@ static bool open_new_version(void) {
 	return true;
 }
 
+static HANDLE worker = NULL; // only in the first process of a dedicated server
+
+// Ctrl+C and closing the window are for both processes: the one with the room closes it, and this one waits.
+static BOOL WINAPI on_console_event(DWORD event) {
+	if (event != CTRL_C_EVENT && event != CTRL_BREAK_EVENT && worker != NULL) WaitForSingleObject(worker, 5000);
+	return TRUE;
+}
+
+void net_update_supervise_server(void) {
+	wchar_t value[4], program[PATH_SIZE];
+	if (GetEnvironmentVariableW(WORKER_VARIABLE, value, COUNT(value)) > 0) {
+		is_worker = true;
+		SetEnvironmentVariableW(WORKER_VARIABLE, NULL);
+		return;
+	}
+	DWORD length = GetModuleFileNameW(NULL, program, PATH_SIZE);
+	if (length == 0 || length >= PATH_SIZE || !find_folders() || is_source_folder()) return;
+	// If this process is closed in any way, Windows closes the other one too.
+	HANDLE job = CreateJobObjectW(NULL, NULL);
+	JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE};
+	if (job == NULL || !SetInformationJobObject(job, JobObjectExtendedLimitInformation, &limits, sizeof(limits))) return;
+	SetConsoleCtrlHandler(on_console_event, TRUE);
+
+	STARTUPINFOW startup = {.cb = sizeof(startup)};
+	startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+	startup.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+	startup.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+	HANDLE handles[] = {startup.hStdInput, startup.hStdOutput, startup.hStdError};
+	for (int i = 0; i < COUNT(handles); ++i) {
+		if (handles[i] == NULL || handles[i] == INVALID_HANDLE_VALUE) continue;
+		SetHandleInformation(handles[i], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+		startup.dwFlags = STARTF_USESTDHANDLES;
+	}
+	bool has_run = false;
+	DWORD code = WORKER_UPDATED;
+	while (code == WORKER_UPDATED) {
+		PROCESS_INFORMATION process;
+		wchar_t* command = _wcsdup(GetCommandLineW());
+		SetEnvironmentVariableW(WORKER_VARIABLE, L"1");
+		bool ok = command != NULL && CreateProcessW(program, command, NULL, NULL, TRUE, CREATE_SUSPENDED, NULL, NULL, &startup, &process);
+		SetEnvironmentVariableW(WORKER_VARIABLE, NULL);
+		free(command);
+		if (!ok) {
+			if (has_run) exit(1);
+			SetConsoleCtrlHandler(on_console_event, FALSE);
+			CloseHandle(job);
+			return; // a server without updates is better than nothing
+		}
+		has_run = true;
+		worker = process.hProcess;
+		AssignProcessToJobObject(job, worker);
+		ResumeThread(process.hThread);
+		CloseHandle(process.hThread);
+		WaitForSingleObject(worker, INFINITE);
+		if (!GetExitCodeProcess(worker, &code)) code = 1;
+		HANDLE closed = worker;
+		worker = NULL;
+		CloseHandle(closed);
+	}
+	exit((int)code);
+}
+
+void net_update_server_tick(void) {
+	static Uint32 busy_time = 0;
+	if (!is_worker || !net_update_enabled || work_folder[0] == L'\0') return;
+	Uint32 now = SDL_GetTicks();
+	if (net_count_players() > 0 || net_count_spectators() > 0) busy_time = now;
+	int current = SDL_AtomicGet(&state);
+	if (current == STATE_READY) {
+		if (now - busy_time >= SERVER_EMPTY_MS) net_update_tick();
+	} else if (current != STATE_DOWNLOADING && now - check_time >= SERVER_INTERVAL_MS) {
+		start_thread();
+	}
+}
+
+void net_update_turn_on(bool on) {
+	if (net_update_enabled == on) return;
+	net_update_enabled = saved_choice = on;
+	net_config.updates = on;
+	if (!net_game_save_updates()) net_log("Could not write netpop.cfg: this will be forgotten when the server closes");
+	if (work_folder[0] == L'\0') return;
+	if (on) start_thread();
+	else SDL_AtomicSet(&cancelled, 1);
+}
+
 void net_update_tick(void) {
 	if (!net_update_enabled || SDL_AtomicGet(&state) != STATE_READY) return;
 	wchar_t marker[PATH_SIZE], old[PATH_SIZE], folder[PATH_SIZE];
@@ -448,11 +588,16 @@ void net_update_tick(void) {
 			CloseHandle(file);
 			ok = move_tree(folder, game_folder, old);
 			if (ok || move_tree(old, game_folder, NULL)) DeleteFileW(marker);
+			if (ok && is_worker && join_path(folder, work_folder, L"kept") && make_folder(folder)) {
+				wchar_t kept[PATH_SIZE];
+				if (join_path(kept, folder, L"" NETPOP_VERSION)) move_tree(old, kept, NULL);
+			}
 		}
 	}
 	release_lock();
 	if (ok) {
 		net_log("NetPoP %s was installed", new_version);
+		if (is_worker) quit(WORKER_UPDATED);
 		if (open_new_version()) quit(0);
 	} else {
 		net_log("Could not install NetPoP %s", new_version);

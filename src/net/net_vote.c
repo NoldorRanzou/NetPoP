@@ -3,6 +3,7 @@ NetPoP: votes and other commands that are written in the chat, like !map, and in
 This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 */
 #include "../common.h"
+#include "net_update.h"
 #include "net_vote.h"
 #include "net_ban.h"
 #include "net_cli.h"
@@ -132,6 +133,7 @@ static void show_help(int to) {
 	}
 	say(to, "!restart: start again.  !kick <name or number>  !players");
 	if (is_boss) say(to, "!ban <player or address>  !unban <address>  !bans  !votes on or off");
+	if (to == CONSOLE) say(to, "updates on or off: install the new versions of NetPoP when the room is empty");
 	if (to == CONSOLE) say(to, "say <text>: write in the chat.  quit: close the server.  Here the ! is not needed");
 }
 
@@ -386,6 +388,12 @@ void net_vote_command(int from, const char* text) {
 		net_config.votes = equals(value, "on");
 		if (!net_config.votes) vote.kind = NO_VOTE;
 		say(EVERYBODY, "Votes are %s now", net_config.votes ? "allowed" : "not allowed");
+	} else if (from == CONSOLE && (equals(command, "updates") || equals(command, "update"))) {
+		bool on = equals(value, "on");
+		if (on || equals(value, "off")) net_update_turn_on(on);
+		else if (value[0] != '\0') say(from, "Write updates on, or updates off");
+		const char* news = net_update_get_text();
+		say(from, "Automatic updates are %s. This is NetPoP %s%s%s", net_update_enabled ? "on" : "off", NETPOP_VERSION, news[0] != '\0' ? ". " : "", news);
 	} else if (from == CONSOLE && equals(command, "say")) {
 		say(EVERYBODY, "SERVER: %s", value);
 	} else if (from == CONSOLE && (equals(command, "quit") || equals(command, "exit"))) {

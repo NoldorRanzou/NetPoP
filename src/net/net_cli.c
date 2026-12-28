@@ -185,7 +185,7 @@ bool net_config_save(FILE* file) {
 	fprintf(file, "# name: what the other players see\n");
 	fprintf(file, "# team: red, blue or auto, for deathmatch with teams\n");
 	fprintf(file, "# master: another server with the list of rooms, for example 203.0.113.5:27100, or off\n");
-	fprintf(file, "# updates: on or off. When the game starts, it looks for a new version and installs it\n");
+	fprintf(file, "# updates: on or off. Look for new versions and install them\n");
 	fprintf(file, "# demos: on or off. In the rooms that you create, the players may record the matches\n");
 	fprintf(file, "# votes: on or off. In the rooms that you create, the players may vote with commands in the chat, like !map\n");
 	fprintf(file, "# maps: only for the dedicated server, in deathmatch. They are played one after the other, in this order.\n");
@@ -200,6 +200,32 @@ bool net_config_save(FILE* file) {
 	// The usual one is not saved: it may change in another version.
 	fprintf(file, "%smaster = %s\n", strcmp(net_config.master, NET_DEFAULT_MASTER) != 0 ? "" : "# ", net_config.master);
 	return fclose(file) == 0;
+}
+
+bool net_config_save_updates(const char* path) {
+	static char lines[32 * 1024];
+	size_t size = 0;
+	FILE* file = fopen(path, "r");
+	if (file != NULL) {
+		char line[NET_MAP_LIST_SIZE + 40], key[16];
+		while (fgets(line, sizeof(line), file) != NULL) {
+			size_t length = strlen(line);
+			if (sscanf(line, " %15[a-z] =", key) == 1 && strcmp(key, "updates") == 0) continue;
+			if (size + length + 2 > sizeof(lines)) {
+				fclose(file);
+				return false;
+			}
+			memcpy(lines + size, line, length);
+			size += length;
+		}
+		fclose(file);
+		if (size > 0 && lines[size - 1] != '\n') lines[size++] = '\n';
+	}
+	file = fopen(path, "w");
+	if (file == NULL) return false;
+	bool ok = fwrite(lines, 1, size, file) == size;
+	fprintf(file, "updates = %s\n", net_config.updates ? "on" : "off");
+	return fclose(file) == 0 && ok;
 }
 
 static bool add_map(const char* text, size_t length) {

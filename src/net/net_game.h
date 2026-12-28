@@ -55,6 +55,8 @@ void net_game_expired(void);
 bool net_game_block_quicksave(void);
 
 // Co-op: while somebody has the game paused, nobody can go on.
+bool net_game_save_updates(void); // only that line of netpop.cfg
+
 void net_game_set_paused(bool paused);
 
 // The column of the pings, the last one of both score tables.

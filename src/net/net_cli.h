@@ -108,6 +108,9 @@ bool net_match_is_valid(const net_match_type* match);
 void net_config_load(FILE* file);
 bool net_config_save(FILE* file);
 
+// Changes only the line "updates" of the file, or adds it.
+bool net_config_save_updates(const char* path);
+
 // Reads NetPoP's options and REMOVES them from argv, so SDLPoP doesn't mistake them for its own
 // (for example, SDLPoP treats any option that starts with "-h" as "-help").
 // Returns false if something is wrong, with an explanation in "error".

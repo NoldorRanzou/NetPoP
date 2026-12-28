@@ -65,7 +65,10 @@ write "updates = off" in netpop.cfg, or start the game with -update 0.
 
 If you change the levels of the folder "levels", save them with another name:
 an update replaces the files that come with the game, except NetPoP.ini.
-Dedicated servers don't update by themselves: their window says if there is a new version.
+
+Dedicated servers update by themselves too. They look for a new version every 6 hours, and
+install it when nobody has been in the room for 30 seconds. Then the room opens again in the
+same window. To turn it off, write "updates off" in that window ("updates on" turns it on).
 
 
 MODES
