@@ -30,6 +30,7 @@ static bool was_dead;
 static bool jumping = false;
 static int own_level; // race: the level to go back to
 static int shown_hp, shown_max_hp;
+static int rival = -1; // deathmatch: the opponent of the player we are watching
 
 bool net_spec_active(void) {
 	return watching;
@@ -179,6 +180,27 @@ static void show_hp(int hp, int max_hp) {
 	if (max_hp > 0) draw_kid_hp((short)hp, (short)max_hp);
 }
 
+// Deathmatch: the health of the nearest opponent, as the player we are watching sees it.
+static void show_rival(const net_state_type* state) {
+	if (!net_is_deathmatch()) return;
+	net_state_type other, best_state = {0};
+	int best = -1;
+	int best_distance = 0;
+	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
+		if (id == target || !is_player(id) || !net_get_player(id, &other)) continue;
+		if (!other.alive || other.level != state->level || other.room != state->room) continue;
+		if (net_has_teams() && net_get_team(id) == net_get_team(target)) continue;
+		int distance = ABS(other.x - state->x) + (other.curr_row == state->curr_row ? 0 : 1000);
+		if (id == rival) distance -= 10; // don't change all the time
+		if (best >= 0 && distance >= best_distance) continue;
+		best = id;
+		best_distance = distance;
+		best_state = other;
+	}
+	rival = best;
+	net_coop_show_rival_hp(best_state.hp, best_state.max_hp);
+}
+
 static void follow_target(void) {
 	net_state_type state;
 	if (net_config.dedicated && !net_config.video && !net_config.audio) return; // nobody is looking
@@ -186,6 +208,7 @@ static void follow_target(void) {
 	if (target < 0) {
 		net_coop_forget_guard();
 		show_hp(0, 0);
+		if (net_is_deathmatch()) net_coop_show_rival_hp(0, 0);
 		return;
 	}
 	if (next_level != current_level || !net_get_player(target, &state)) return;
@@ -199,6 +222,7 @@ static void follow_target(void) {
 	if (!net_shares_level() && state.has_view) copy_room(&state);
 	net_coop_watch_guard(net_shares_level() ? -1 : target);
 	show_hp(state.hp, state.max_hp);
+	show_rival(&state);
 }
 
 // ---- Starting and stopping ----
@@ -253,6 +277,7 @@ static void stop_watching(void) {
 	net_set_spectator(false);
 	watching = false;
 	show_hp(0, 0);
+	if (net_is_deathmatch()) net_coop_show_rival_hp(0, 0);
 	net_coop_forget_guard();
 	erase_bottom_text(1);
 	if (net_shares_level()) {

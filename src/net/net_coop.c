@@ -159,6 +159,17 @@ void net_coop_remove_guard(void) {
 	guardhp_curr = 0;
 }
 
+void net_coop_show_rival_hp(int hp, int max_hp) {
+	if (guardhp_curr == hp && (guardhp_max == max_hp || hp == 0)) return;
+	Guard.charid = charid_2_guard;
+	curr_guard_color = 1; // the same blue that the players see
+	show_guard_colors();
+	draw_guard_hp(0, MAX(guardhp_curr, guardhp_max));
+	guardhp_curr = (word)hp;
+	guardhp_max = (word)max_hp;
+	draw_guard_hp((short)hp, (short)max_hp);
+}
+
 void net_coop_show_guard(const net_guard_type* g, bool first_time) {
 	bool was_alive = !first_time && Guard.alive < 0;
 	Guard.charid = g->charid;

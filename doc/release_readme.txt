@@ -210,6 +210,7 @@ H                hide or show the line with the name and the time
 Tab              score, in deathmatch and in a race
 Esc              back to the list
 
+In deathmatch, the health of the nearest opponent is at the bottom right, as while playing.
 You hear the player you are watching. The replays of previous versions have sound too.
 
 Whoever creates the room decides if the matches can be recorded: with "Recording"

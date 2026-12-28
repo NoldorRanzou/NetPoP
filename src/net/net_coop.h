@@ -96,6 +96,8 @@ void net_coop_put_kid_at(const net_coop_place_type* place); // also enters the r
 void net_coop_set_tile(int room, int tilepos, int tile, int modifier);
 const level_type* net_coop_get_original_level(void);
 void net_coop_show_guard(const net_guard_type* g, bool first_time);
+// Watching a deathmatch: only the health at the right, where the one of the guards is. 0, 0 = nobody.
+void net_coop_show_rival_hp(int hp, int max_hp);
 void net_coop_remove_guard(void);
 
 #endif
