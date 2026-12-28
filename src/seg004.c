@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_dm.h"
 
 // data:432F
 sbyte bump_col_left_of_wall;
@@ -437,6 +438,7 @@ int get_edge_distance() {
 
 // seg004:076B
 void check_chomped_kid() {
+	if (net_dm_is_untouchable()) return; // NetPoP
 	short tile_row = Char.curr_row;
 	for (short tile_col = 0; tile_col < 10; ++tile_col) {
 		if (curr_row_coll_flags[tile_col] == 0xFF &&

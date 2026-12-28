@@ -29,6 +29,7 @@ static int first_replay = 0;
 static bool delete_asked = false;
 static bool return_to_replays = false; // a replay is playing: come back to the list after it
 static bool is_title = false;
+static bool is_logo = false; // the title shows the logo, and not the story or the demo
 static uint32_t selected_id;
 static int selected = 0;
 static int first_visible = 0;
@@ -425,8 +426,16 @@ void net_browser_open_lobby(void) {
 	else forced_lobby = true;
 }
 
+void net_browser_logo_ended(void) {
+	is_logo = false;
+}
+
+bool net_browser_has_screen(void) {
+	return is_title && screen != CLOSED;
+}
+
 void net_browser_title_started(void) {
-	is_title = true;
+	is_title = is_logo = true;
 	wants_lobby = true;
 	if (forced_lobby && net_get_my_id() >= 0) screen = IN_ROOM;
 	forced_lobby = false;
@@ -462,6 +471,7 @@ bool net_browser_key(int key) {
 	if (screen != CLOSED) {
 		if (key != 0 || letter != 0) handle_key(key & ~WITH_SHIFT, letter);
 		update();
+		if (screen != CLOSED && !is_logo) net_game_show_title(); // doesn't return
 		return true;
 	}
 	if (close_time != 0) {

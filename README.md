@@ -200,6 +200,7 @@ The keyboard controls can be redefined in the pause menu.
 * A: down
 * Y: up
 * X or triggers: Shift
+* The buttons for up, down, jumping to a side and Shift can be changed in the pause menu: Settings > Controls, at the end of the list.
 * Start or Back: Display in-game menu. In a room, holding Back shows the score.
 * On the title screen: Back opens the list of rooms, and Y the replays.
 

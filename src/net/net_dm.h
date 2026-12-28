@@ -56,6 +56,9 @@ void net_dm_give_up(void);
 bool net_dm_key(int key);
 const char* net_dm_get_team_name(int team);
 
+// The potion of shadow: swords and the traps of the floor go through the Prince, but falls still hurt.
+bool net_dm_is_untouchable(void);
+
 // Returns true if this mode has already done what the potion does.
 bool net_dm_drink(int potion);
 

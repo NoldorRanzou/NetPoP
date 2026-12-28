@@ -672,8 +672,11 @@ void draw_tile_anim() {
 					color = 13; // magenta
 					pot_size = 1;
 					break;
-				case 3: // slow fall
 				case 4: // upside down
+					color = 15; // NetPoP: white. It was green, like the next one
+					pot_size = 1;
+					break;
+				case 3: // slow fall
 					color = 10; // green
 					// fallthrough!
 				case 2: // life

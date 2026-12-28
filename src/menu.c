@@ -20,6 +20,7 @@ The authors of this program may be contacted at https://forum.princed.org
 
 #include "common.h"
 #include "net/net_game.h"
+#include "net/net_pad.h"
 #include "net/net_dm.h"
 #include "net/net_update.h"
 #include "net/net_demo.h"
@@ -136,6 +137,7 @@ enum menu_setting_style_ids {
 	SETTING_STYLE_NUMBER,
 	SETTING_STYLE_TEXT_ONLY,
 	SETTING_STYLE_KEY,
+	SETTING_STYLE_PAD, // NetPoP: a button of the gamepad
 };
 
 enum menu_setting_number_type_ids {
@@ -318,6 +320,13 @@ enum setting_ids {
 	SETTING_KEY_ACTION,
 	SETTING_KEY_ENTER,
 	SETTING_KEY_ESC,
+	SETTING_PAD_UP, // NetPoP: in the order of net_pad_action_type
+	SETTING_PAD_DOWN,
+	SETTING_PAD_JUMP_LEFT,
+	SETTING_PAD_JUMP_RIGHT,
+	SETTING_PAD_ACTION,
+	SETTING_PAD_ACTION_2,
+	SETTING_PAD_ACTION_3,
 };
 
 typedef struct setting_type {
@@ -1090,6 +1099,20 @@ setting_type controls_settings[] = {
 				.linked = &key_esc, .number_type = SETTING_INT,
 				.text = "Exit a menu, pause",
 				.explanation = ""},
+		// NetPoP:
+#define PAD_SETTING(id_, action, text_) \
+		{.id = id_, .style = SETTING_STYLE_PAD, .required = NULL, \
+				.linked = &net_pad_buttons[action], .number_type = SETTING_INT, .text = text_, \
+				.explanation = "Gamepad: press Enter or A, and then the new button.\n" \
+						"The D-pad and the sticks always move the Prince."}
+		PAD_SETTING(SETTING_PAD_UP,         PAD_UP,         "Gamepad: up, jump"),
+		PAD_SETTING(SETTING_PAD_DOWN,       PAD_DOWN,       "Gamepad: down"),
+		PAD_SETTING(SETTING_PAD_JUMP_LEFT,  PAD_JUMP_LEFT,  "Gamepad: jump left"),
+		PAD_SETTING(SETTING_PAD_JUMP_RIGHT, PAD_JUMP_RIGHT, "Gamepad: jump right"),
+		PAD_SETTING(SETTING_PAD_ACTION,     PAD_ACTION,     "Gamepad: action"),
+		PAD_SETTING(SETTING_PAD_ACTION_2,   PAD_ACTION_2,   "Gamepad: action (2)"),
+		PAD_SETTING(SETTING_PAD_ACTION_3,   PAD_ACTION_3,   "Gamepad: action (3)"),
+#undef PAD_SETTING
 };
 
 typedef struct settings_area_type {
@@ -1716,6 +1739,9 @@ void draw_setting(setting_type* setting, rect_type* parent, int* y_offset, int i
 		snprintf(value_text, sizeof(value_text), "%s (%d)", SDL_GetScancodeName(value), value);
 		show_text_with_color(&text_rect, 1, -1, value_text, selected_color);
 
+	} else if (setting->style == SETTING_STYLE_PAD) { // NetPoP
+		show_text_with_color(&text_rect, halign_right, valign_top, net_pad_get_button_name(get_setting_value(setting)), selected_color);
+
 	} else {
 		// show text only
 		if (highlighted_setting_id == setting->id && (setting->required == NULL || *(sbyte*)setting->required != 0)) {
@@ -1762,6 +1788,14 @@ void handle_setting(setting_type* setting, rect_type* parent, int* y_offset, int
 				// This should be in redefine_key()?
 				if (value_before != value_after) were_settings_changed = true;
 			}
+		}
+	}
+
+	if (setting->style == SETTING_STYLE_PAD && highlighted_setting_id == setting->id) { // NetPoP
+		if (pressed_enter || (mouse_clicked && is_mouse_over_rect(&setting_box))) {
+			int value_before = get_setting_value(setting);
+			redefine_pad_button(setting->text + strlen("Gamepad: "), setting->id - SETTING_PAD_UP);
+			if (get_setting_value(setting) != value_before) were_settings_changed = true;
 		}
 	}
 
@@ -2450,6 +2484,8 @@ void calculate_exe_crc(void) {
 
 // NetPoP: in SDLPoP it was SDLPoP.cfg. The name netpop.cfg was already taken: net_cli.c.
 #define SETTINGS_FILE "settings.cfg"
+#define PAD_SETTINGS_MARK "PADBTN1"
+#define PAD_SETTINGS_MARK_SIZE 8
 
 void save_ingame_settings(void) {
 	SDL_RWops* rw = SDL_RWFromFile(locate_save_file(SETTINGS_FILE), "wb");
@@ -2461,6 +2497,9 @@ void save_ingame_settings(void) {
 		SDL_RWwrite(rw, levelset_name, levelset_name_length, 1);
 		process_ingame_settings_user_managed(rw, process_rw_write);
 		process_ingame_settings_mod_managed(rw, process_rw_write);
+		// NetPoP: at the end, so that the files of the previous versions are still valid.
+		SDL_RWwrite(rw, PAD_SETTINGS_MARK, PAD_SETTINGS_MARK_SIZE, 1);
+		SDL_RWwrite(rw, net_pad_buttons, sizeof(net_pad_buttons), 1);
 		SDL_RWclose(rw);
 	}
 }
@@ -2496,6 +2535,13 @@ void load_ingame_settings(void) {
 			if (strncmp(levelset_name, cfg_levelset_name, 256) == 0) {
 				process_ingame_settings_mod_managed(rw, process_rw_read);
 			}
+			char mark[PAD_SETTINGS_MARK_SIZE]; // NetPoP
+			int buttons[PAD_ACTION_COUNT];
+			if (SDL_RWseek(rw, -(Sint64)(sizeof(mark) + sizeof(buttons)), RW_SEEK_END) >= 0 &&
+					SDL_RWread(rw, mark, sizeof(mark), 1) == 1 && memcmp(mark, PAD_SETTINGS_MARK, sizeof(mark)) == 0 &&
+					SDL_RWread(rw, buttons, sizeof(buttons), 1) == 1) {
+				memcpy(net_pad_buttons, buttons, sizeof(buttons));
+			}
 		}
 		SDL_RWclose(rw);
 	}
@@ -2504,6 +2550,7 @@ void load_ingame_settings(void) {
 void menu_was_closed(void) {
 	is_paused = 0;
 	is_menu_shown = 0;
+	net_pad_forget_buttons(); // NetPoP: the button that closed the menu is not for the Prince
 	escape_key_suppressed = (key_states[SDL_SCANCODE_BACKSPACE] & KEYSTATE_HELD || key_states[SDL_SCANCODE_ESCAPE] & KEYSTATE_HELD);
 	if (were_settings_changed) {
 		save_ingame_settings();

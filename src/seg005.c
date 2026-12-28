@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_dm.h"
 
 // data:1888
 extern const word seqtbl_offsets[];
@@ -163,7 +164,7 @@ void land() {
 				return;
 			}
 			#ifdef FIX_SAFE_LANDING_ON_SPIKES
-			else if (fixes->fix_safe_landing_on_spikes && curr_room_modif[curr_tilepos] == 0) {
+			else if (fixes->fix_safe_landing_on_spikes && curr_room_modif[curr_tilepos] == 0 && !spikes_miss_char()) {
 				// spikes ARE dangerous, just not out yet.
 				spiked();
 				return;

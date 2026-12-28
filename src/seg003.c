@@ -636,6 +636,7 @@ void check_mirror_image() {
 void bump_into_opponent() {
 	// This is called from play_kid_frame, so char=Kid, Opp=Guard
 	if (can_guard_see_kid >= 2 &&
+		!net_dm_is_untouchable() && // NetPoP
 		Char.sword == sword_0_sheathed && // Kid must not be in fighting pose
 		Opp.sword != sword_0_sheathed && // but Guard must
 		Opp.action < 2 &&

@@ -20,6 +20,7 @@ The authors of this program may be contacted at https://forum.princed.org
 
 #include "common.h"
 #include "net/net_coop.h"
+#include "net/net_dm.h"
 
 // seg007:0000
 void process_trobs() {
@@ -1184,7 +1185,13 @@ void sub_9A8E() {
 }
 
 // seg007:1556
+// NetPoP: the potion of shadow protects from the spikes, except after a deadly fall.
+bool spikes_miss_char(void) {
+	return Char.charid == charid_0_kid && Char.fall_y < 33 && net_dm_is_untouchable();
+}
+
 int is_spike_harmful() {
+	if (spikes_miss_char()) return 0; // NetPoP
 	sbyte modifier = curr_room_modif[curr_tilepos];
 	if (modifier == 0 || modifier == -1) {
 		return 0;
@@ -1200,6 +1207,7 @@ int is_spike_harmful() {
 // seg007:1591
 void check_loose_fall_on_kid() {
 	loadkid();
+	if (net_dm_is_untouchable()) return; // NetPoP
 	if (Char.room == curmob.room &&
 		Char.curr_col == curmob.xh >> 2 &&
 		curmob.y < Char.y &&

@@ -27,7 +27,8 @@ cp mods/mods.txt "$out/mods/"
 cp replays/replays.txt "$out/replays/"
 sed "s/@VERSION@/$version ($(git rev-parse --short HEAD))/" doc/release_readme.txt | sed 's/\r$//; s/$/\r/' > "$out/README.txt"
 cp COPYING "$out/licenses/NetPoP-GPL3.txt"
-git archive --format=zip --prefix=NetPoP-source/ -o "$out/source.zip" HEAD
+# .tar.xz and not .zip, because it takes half the space. Windows 11 opens it.
+git archive --format=tar --prefix=NetPoP-source/ HEAD | xz -9e > "$out/source.tar.xz"
 
 # Every .dll of MSYS2 that the programs need, and the ones that those need.
 # SDL2.dll loads SDL3.dll by itself, so nothing mentions it.

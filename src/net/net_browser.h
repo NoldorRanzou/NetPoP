@@ -7,6 +7,10 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 // Called when the title starts.
 void net_browser_title_started(void);
+// The title is about to show something that is not its logo. While a screen is open, it goes back to the logo.
+void net_browser_logo_ended(void);
+// One of the screens of the list of rooms is open on the title.
+bool net_browser_has_screen(void);
 
 // Shows the players of the room: now, or when the title starts.
 void net_browser_open_lobby(void);

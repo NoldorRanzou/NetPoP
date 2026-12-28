@@ -79,6 +79,20 @@ Team Deathmatch  The same, red against blue. Teammates can't hurt each other.
 Up to 4 more people can watch.
 
 
+POTIONS OF DEATHMATCH
+---------------------
+Small red        one more hit point
+Big red          one more place for hit points, and all of them full
+Green            you fall slowly for a while
+White            turns the screen of the others upside down
+Yellow           strength: your next hit takes two points
+Cyan             shield for 10 seconds: swords don't hurt you, and neither does poison
+Magenta          shadow for 15 seconds: the others hardly see you, and their swords, the
+                 spikes, the chompers and the loose floors go through you. Poison and
+                 falls from high up still hurt or kill, also if you fall on spikes
+Blue             poison, or opens a gate
+
+
 KEYS
 ----
 Arrows           run, jump, climb, crouch
@@ -118,6 +132,11 @@ A                crouch; with the sword: put it away
 X, LT or RT      the same as Shift
 Start            menu
 Back             in a room, while you hold it: score, places and matches won
+
+To change the buttons: Esc or Start > Settings > Controls, at the end of the list. Choose
+an action, press A or Enter, and then the new button. If another action had it, they are
+exchanged. There are also "jump left" and "jump right", which have no button at first.
+The D-pad and the sticks always move the Prince, and Start always opens the menu.
 
 On the title screen:
 Back             list of rooms (F2)
@@ -190,6 +209,8 @@ C                automatic camera: it goes to the player with more action
 H                hide or show the line with the name and the time
 Tab              score, in deathmatch and in a race
 Esc              back to the list
+
+You hear the player you are watching. The replays of previous versions have sound too.
 
 Whoever creates the room decides if the matches can be recorded: with "Recording"
 in the options of the room, in Settings > General > Record online matches, or with -demos 0 or 1.
@@ -293,5 +314,5 @@ CREDITS AND LICENSE
 Prince of Persia was created by Jordan Mechner and published by Broderbund.
 NetPoP is based on SDLPoP, by NagyD and others: https://github.com/NagyD/SDLPoP
 It is free software under the GNU GPL, version 3 or later, without any warranty.
-The source code is in source.zip, and the licenses in the folder "licenses".
+The source code is in source.tar.xz, and the licenses in the folder "licenses".
 This is an unofficial fan project.

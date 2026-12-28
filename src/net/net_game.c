@@ -739,6 +739,13 @@ bool net_game_must_confirm_lobby(void) {
 	return net_config.mode == NET_MODE_HOST && net_get_race(NULL) && net_count_players() + net_count_spectators() > 1;
 }
 
+void net_game_show_title(void) {
+	stop_sounds();
+	start_level = -1;
+	prepare_start();
+	start_game(); // doesn't return
+}
+
 bool net_game_back_to_lobby(void) {
 	net_game_lobby_confirmed = false;
 	if (net_get_my_id() < 0 || net_is_playing_demo()) return false;

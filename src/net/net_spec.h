@@ -15,6 +15,8 @@ the players also send the tiles and the guard of the room they are in.
 
 // Returns true if the local player is watching. It only changes between frames.
 bool net_spec_active(void);
+// The player we are watching, or -1.
+int net_spec_get_target(void);
 
 // ---- Called by net_game.c and net_coop.c ----
 

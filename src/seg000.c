@@ -23,6 +23,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "net/net_coop.h"
 #include "net/net_spec.h"
 #include "net/net_browser.h"
+#include "net/net_pad.h"
 #include "net/net_dm.h"
 #include "net/net_update.h"
 #include <setjmp.h>
@@ -1412,16 +1413,23 @@ void read_joyst_control() {
 	if (joy_left_stick_states[0] == 1 || joy_right_stick_states[0] == 1 || joy_button_states[JOYINPUT_DPAD_RIGHT] & key_state)
 		control_x = CONTROL_HELD_RIGHT;
 
-	if (joy_left_stick_states[1] == -1 || joy_right_stick_states[1] == -1 || joy_button_states[JOYINPUT_DPAD_UP] & key_state || joy_button_states[JOYINPUT_Y] & key_state)
+	if (joy_left_stick_states[1] == -1 || joy_right_stick_states[1] == -1 || joy_button_states[JOYINPUT_DPAD_UP] & key_state)
 		control_y = CONTROL_HELD_UP;
 
-	if (joy_left_stick_states[1] == 1 || joy_right_stick_states[1] == 1 || joy_button_states[JOYINPUT_DPAD_DOWN] & key_state || joy_button_states[JOYINPUT_A] & key_state)
+	if (joy_left_stick_states[1] == 1 || joy_right_stick_states[1] == 1 || joy_button_states[JOYINPUT_DPAD_DOWN] & key_state)
 		control_y = CONTROL_HELD_DOWN;
 
-	if (joy_button_states[JOYINPUT_X] & key_state ||
-			joy_axis_ptr[SDL_CONTROLLER_AXIS_TRIGGERLEFT] > 8000 ||
-			joy_axis_ptr[SDL_CONTROLLER_AXIS_TRIGGERRIGHT] > 8000)
-	{
+	// NetPoP: the buttons can be changed in the settings.
+	if (net_pad_is_held(PAD_DOWN, key_state)) control_y = CONTROL_HELD_DOWN;
+	if (net_pad_is_held(PAD_UP, key_state)) control_y = CONTROL_HELD_UP;
+	if (net_pad_is_held(PAD_JUMP_LEFT, key_state)) {
+		control_x = CONTROL_HELD_LEFT;
+		control_y = CONTROL_HELD_UP;
+	} else if (net_pad_is_held(PAD_JUMP_RIGHT, key_state)) {
+		control_x = CONTROL_HELD_RIGHT;
+		control_y = CONTROL_HELD_UP;
+	}
+	if (net_pad_is_held(PAD_ACTION, key_state) || net_pad_is_held(PAD_ACTION_2, key_state) || net_pad_is_held(PAD_ACTION_3, key_state)) {
 		control_shift = CONTROL_HELD;
 	}
 
@@ -1789,6 +1797,7 @@ int do_paused() {
 	for (int i = 0; i < JOYINPUT_NUM; i++) {
 		joy_button_states[i] &= ~KEYSTATE_HELD_NEW;
 	}
+	net_pad_input_was_read(); // NetPoP
 	for (int i = 0; i < JOY_AXIS_NUM; i++) {
 		joy_axis_max[i] = joy_axis[i];
 	}
@@ -1852,6 +1861,7 @@ void read_keyb_control() {
 }
 
 // We need a version of showmessage() which can detect modifier keys as well, in case someone wants to configure such a key for controls.
+static int last_any_pad_button; // NetPoP
 int showmessage_any_key(char *text,int arg_4,void *arg_0) {
 	word key;
 	rect_type rect;
@@ -1860,12 +1870,16 @@ int showmessage_any_key(char *text,int arg_4,void *arg_0) {
 	shrink2_rect(&rect, &copyprot_dialog->text_rect, 2, 1);
 	show_text_with_color(&rect, 0, 0, text, color_15_brightwhite);
 	clear_kbd_buf();
+	net_pad_take_pressed(); // NetPoP
 	last_any_key_scancode = 0; // Don't leak the Enter keypress (which opened the dialog) into the dialog.
 	do {
 		idle();
 		clear_kbd_buf(); // Don't leak the pressed key into the menu.
 		key = last_any_key_scancode; // Press any key to continue...
 		last_any_key_scancode = 0;
+		// NetPoP: any button of the gamepad closes the dialog too.
+		last_any_pad_button = net_pad_take_pressed();
+		if (last_any_pad_button != 0) key = SDL_SCANCODE_ESCAPE;
 	} while(key == 0);
 	need_full_redraw = 1; // lazy: instead of neatly restoring only the relevant part, just redraw the whole screen
 	return key;
@@ -1886,6 +1900,21 @@ void redefine_key(const char* name, int* key) {
 
 	if (new_key == SDL_SCANCODE_ESCAPE) return;
 	*key = new_key;
+}
+
+// NetPoP: the same for a button of the gamepad.
+void redefine_pad_button(const char* name, int action) {
+	char message[256];
+	snprintf(message, sizeof(message), "Press a button for\n\"%s\".\nDel: no button.\nStart or Esc: cancel.", name);
+	font_type* saved_font = textstate.ptr_font;
+	textstate.ptr_font = &hc_font;
+	int key;
+	do {
+		key = showmessage_any_key(message, 1, &key_test_quit);
+	} while (key != SDL_SCANCODE_ESCAPE && key != SDL_SCANCODE_DELETE && key != SDL_SCANCODE_BACKSPACE);
+	textstate.ptr_font = saved_font;
+	if (key != SDL_SCANCODE_ESCAPE) net_pad_set_button(action, 0);
+	else if (last_any_pad_button > 0) net_pad_set_button(action, last_any_pad_button);
 }
 
 void redefine_keys() {
@@ -1988,10 +2017,16 @@ void show_title() {
 	do_paused();
 
 	draw_full_image(TITLE_MAIN);
+	bool only_logo = net_browser_has_screen(); // NetPoP: there is a menu on top
+	if (only_logo) {
+		draw_full_image(TITLE_POP);
+		draw_full_image(TITLE_MECHNER);
+	}
 	fade_in_2(offscreen_surface, 0x1000); //STUB
 	method_1_blit_rect(onscreen_surface_, offscreen_surface, &screen_rect, &screen_rect, blitters_0_no_transp);
 	current_sound = sound_54_intro_music; // added
 	play_sound_from_buffer(sound_pointers[sound_54_intro_music]); // main theme
+	if (only_logo) goto logo; // NetPoP
 	start_timer(timer_0, 0x82);
 	draw_full_image(TITLE_PRESENTS);
 	do_wait(timer_0);
@@ -2020,14 +2055,19 @@ void show_title() {
 	do_wait(timer_0);
 
 	method_1_blit_rect(onscreen_surface_, offscreen_surface, &rect_titles, &rect_titles, blitters_0_no_transp);
+logo:
 	draw_full_image(STORY_FRAME);
 	draw_full_image(STORY_ABSENCE);
 	current_target_surface = onscreen_surface_;
-	while (check_sound_playing()) {
+	// NetPoP: the logo stays while there is a menu, and a bit longer.
+	start_timer(timer_0, 0);
+	while (check_sound_playing() || net_browser_has_screen() || !has_timer_stopped(timer_0)) {
+		if (net_browser_has_screen()) start_timer(timer_0, 0xEB);
 		idle();
 		do_paused();
 		delay_ticks(1);
 	}
+	net_browser_logo_ended();
 //	method_1_blit_rect(onscreen_surface_, offscreen_surface, &screen_rect, &screen_rect, blitters_0_no_transp);
 	play_sound_from_buffer(sound_pointers[sound_55_story_1_absence]); // story 1: In the absence
 	transition_ltr();

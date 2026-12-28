@@ -93,6 +93,9 @@ int net_game_get_next_map(void); // while in a room
 // In a room: leaves the match and shows the room. If it is the host, the match ends for all.
 // Returns false if not in a room. Otherwise, it doesn't return.
 bool net_game_back_to_lobby(void);
+
+// Starts the title screen again. Doesn't return.
+void net_game_show_title(void);
 // Leaving would end the match of other people: ask first. The answer counts for the next key.
 bool net_game_must_confirm_lobby(void);
 extern bool net_game_lobby_confirmed;

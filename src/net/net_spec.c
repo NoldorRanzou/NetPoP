@@ -9,6 +9,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_dm.h"
 #include "net_game.h"
 #include "net_pad.h"
+#include "net_sound.h"
 #include "net_spec.h"
 
 #define LOST_FRAMES 36   // after this long without news from a player, watch somebody else
@@ -32,6 +33,10 @@ static int shown_hp, shown_max_hp;
 
 bool net_spec_active(void) {
 	return watching;
+}
+
+int net_spec_get_target(void) {
+	return watching ? target : -1;
 }
 
 bool net_spec_is_jumping(void) {
@@ -190,6 +195,7 @@ static void follow_target(void) {
 		return;
 	}
 	if (state.room != drawn_room) show_room(state.room);
+	net_sound_play(target); // before copying the room, to notice what has changed in it
 	if (!net_shares_level() && state.has_view) copy_room(&state);
 	net_coop_watch_guard(net_shares_level() ? -1 : target);
 	show_hp(state.hp, state.max_hp);
@@ -204,6 +210,7 @@ static void begin_watching(void) {
 	camera_step = 0;
 	camera_frames = 0;
 	shown_hp = shown_max_hp = -1;
+	net_sound_forget();
 	hide_kid();
 }
 

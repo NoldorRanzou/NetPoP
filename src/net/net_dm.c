@@ -185,7 +185,8 @@ static void end_match(int who) {
 	} else {
 		net_game_show_message(net_game_get_name(who), " WINS THE MATCH");
 	}
-	if (who == net_get_my_id() || (who == NET_TEAM_WINNER + net_get_team(net_get_my_id()) && !net_spec_active())) play_sound(sound_41_end_level_music);
+	int me = net_spec_active() ? net_spec_get_target() : net_get_my_id();
+	if (me >= 0 && (who == me || (net_has_teams() && who == NET_TEAM_WINNER + net_get_team(me)))) play_sound(sound_41_end_level_music);
 }
 
 static void host_end_match(int who) {
@@ -235,7 +236,7 @@ static void apply_death(int victim, int killer) {
 		net_log("%s killed %s (%d)", net_game_get_name(killer), net_game_get_name(victim), scores[killer]);
 		snprintf(text, sizeof(text), " KILLED %s", victim_name);
 		net_game_show_message(net_game_get_name(killer), text);
-		if (killer == net_get_my_id()) play_sound(sound_37_victory);
+		if (killer == net_get_my_id() || killer == net_spec_get_target()) play_sound(sound_37_victory);
 		if (net_get_my_id() == 0 && rules.kills > 0) {
 			int team = net_get_team(killer);
 			if (net_has_teams() && team_scores[team - NET_TEAM_RED] >= rules.kills) host_end_match(NET_TEAM_WINNER + team);
@@ -380,7 +381,7 @@ static void get_hurt(int from, bool strong) {
 
 // Somebody has thrust their sword: does it reach us?
 static void receive_strike(int from, const byte* data) {
-	if (is_teammate(from) || !can_be_hit() || data[0] != Kid.room || (sbyte)data[2] != Kid.curr_row || parried_frames[from] > 0) return;
+	if (is_teammate(from) || !can_be_hit() || shadow > 0 || data[0] != Kid.room || (sbyte)data[2] != Kid.curr_row || parried_frames[from] > 0) return;
 	if (data[4] != frame_153_strike_3 && data[4] != frame_154_poking) return;
 	const char_type saved_char = Char, saved_opp = Opp;
 	memset(&Char, 0, sizeof(Char));
@@ -464,7 +465,7 @@ bool net_dm_drink(int potion) {
 			feather = FEATHER_FRAMES;
 			return true;
 		case POTION_INVERT:
-			potion_effect(color_2_green, net_has_teams() ? "THE OTHER TEAM IS UPSIDE DOWN" : "THE OTHERS ARE UPSIDE DOWN");
+			potion_effect(color_15_brightwhite, net_has_teams() ? "THE OTHER TEAM IS UPSIDE DOWN" : "THE OTHERS ARE UPSIDE DOWN");
 			net_coop_send(EV_INVERT, 0, NULL);
 			return true;
 		case POTION_POISON:
@@ -478,12 +479,16 @@ bool net_dm_drink(int potion) {
 			shield = SHIELD_FRAMES;
 			return true;
 		case POTION_SHADOW:
-			potion_effect(color_13_brightmagenta, "SHADOW FOR 15 SECONDS");
+			potion_effect(color_13_brightmagenta, "UNTOUCHABLE FOR 15 SECONDS");
 			shadow = SHADOW_FRAMES;
 			return true;
 		default:
 			return false;
 	}
+}
+
+bool net_dm_is_untouchable(void) {
+	return net_dm_active() && !net_spec_active() && shadow > 0;
 }
 
 bool net_dm_controls_feather(void) {

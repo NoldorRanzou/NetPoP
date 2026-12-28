@@ -80,6 +80,7 @@ void restore_room_after_quick_load(void);
 #endif // USE_QUICKSAVE
 const char* get_writable_file_path(char* custom_path_buffer, size_t max_len, const char* file_name);
 void redefine_key(const char* name, int* key);
+void redefine_pad_button(const char* name, int action); // NetPoP
 
 // SEG001.C
 int proc_cutscene_frame(int wait_frames);
@@ -435,7 +436,8 @@ void draw_mobs(void);
 void draw_mob(void);
 void add_mob_to_objtable(int ypos);
 void sub_9A8E(void);
-int is_spike_harmful(void);
+int is_spike_harmful();
+bool spikes_miss_char(void); // NetPoP
 void check_loose_fall_on_kid(void);
 void fell_on_your_head(void);
 void play_door_sound_if_visible(int sound_id);
