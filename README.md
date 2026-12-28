@@ -1,10 +1,36 @@
 # NetPoP
 
-Prince of Persia with online multiplayer, by Noldor Ranzou: race, co-op and deathmatch, with spectators, chat, dedicated servers, a list of rooms and replays.
+Prince of Persia with online multiplayer, by Noldor Ranzou. It is based on [SDLPoP](https://github.com/NagyD/SDLPoP), by David Nagy and others.
 
-[doc/release_readme.txt](doc/release_readme.txt) explains how to play online, the keys and all the options. The online code is in `src/net`.
+* **Race**: up to 8 players run to the exit at the same time.
+* **Co-op**: 2 to 4 players go through the campaign together.
+* **Deathmatch and Team Deathmatch**: up to 8 players with swords, in their own arenas.
+* Spectators, chat, votes, replays, gamepads and a list of rooms inside the game.
+* Dedicated servers, and automatic updates.
 
-NetPoP is based on SDLPoP. The rest of this file comes from it.
+## Download
+
+They are in [Releases](https://github.com/NoldorRanzou/NetPoP/releases/latest). Nothing has to be installed.
+
+| | Game | Only the dedicated server |
+|---|---|---|
+| Windows 10 and 11, 64-bit | `NetPoP-<version>-win64.zip` | `NetPoP-Server-<version>-win64.zip` |
+| Linux, x86_64 (glibc 2.31 or later) | `NetPoP-<version>-linux-x86_64.tar.gz` | `NetPoP-Server-<version>-linux-x86_64.tar.gz` |
+
+Extract it, open `NetPoP`, and press F2 on the title screen to see the rooms.
+
+* [How to play online, the keys and all the options](doc/release_readme.txt)
+* [The dedicated server](doc/server_readme.txt)
+* [NukemNet](nukemnet/netpop.js)
+
+## Build it
+
+* Windows: in the UCRT64 terminal of MSYS2, `make -C src`. `tools/make_release.sh` makes the packages.
+* Linux: `make -C src`, with SDL2, SDL2_image and ENet installed. `tools/make_release_linux.sh` makes the packages.
+
+The online code is in `src/net`. The license is the GPL v3 or later, like that of SDLPoP: see [COPYING](COPYING).
+
+The rest of this file comes from SDLPoP.
 
 ## SDLPoP
 

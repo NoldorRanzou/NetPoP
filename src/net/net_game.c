@@ -57,6 +57,9 @@ static void prepare_server(void) {
 	}
 	SetConsoleOutputCP(CP_UTF8); // names and chat
 	signal(SIGBREAK, on_stop_signal); // the console was closed
+#else
+	if (signal(SIGHUP, on_stop_signal) == SIG_IGN) signal(SIGHUP, SIG_IGN); // the terminal was closed, but nohup allows it
+	signal(SIGTTIN, SIG_IGN); // in the background, it just has no commands
 #endif
 	signal(SIGINT, on_stop_signal);
 	signal(SIGTERM, on_stop_signal);

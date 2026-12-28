@@ -2,7 +2,7 @@ NetPoP - Prince of Persia with online multiplayer, by Noldor Ranzou
 Based on SDLPoP, by David Nagy and others
 Version @VERSION@, for 64-bit Windows 10 and 11
 
-This is an early version made for testing. Everybody in a room needs the same version.
+Everybody in a room should have the same version. Windows and Linux can play together.
 
 
 START

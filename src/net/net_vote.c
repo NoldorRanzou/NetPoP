@@ -13,6 +13,8 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include <stdarg.h>
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
 #endif
 
 #define CONSOLE (-1) // "from" of what is written in the window of the server
@@ -422,8 +424,10 @@ static void add_console_line(const char* text) {
 static int read_console(void* unused) {
 	(void)unused;
 	char line[NET_CHAT_SIZE] = "";
-#ifdef _WIN32
 	// Not fgets(): the program could not close while it waits.
+	size_t length = 0;
+	char c;
+#ifdef _WIN32
 	HANDLE input = GetStdHandle(STD_INPUT_HANDLE);
 	DWORD mode;
 	if (GetFileType(input) == FILE_TYPE_UNKNOWN) {
@@ -444,10 +448,11 @@ static int read_console(void* unused) {
 			if (WideCharToMultiByte(CP_UTF8, 0, wide, -1, line, sizeof(line), NULL, NULL) > 0 && line[0] != '\0') add_console_line(line);
 		}
 	}
-	size_t length = 0;
-	char c;
 	DWORD count;
 	while (ReadFile(input, &c, 1, &count, NULL) && count == 1) {
+#else
+	while (read(STDIN_FILENO, &c, 1) == 1) {
+#endif
 		if (c == '\r') continue;
 		if (c != '\n') {
 			if (length < sizeof(line) - 1) line[length++] = c;
@@ -457,12 +462,6 @@ static int read_console(void* unused) {
 		if (length > 0) add_console_line(line);
 		length = 0;
 	}
-#else
-	while (fgets(line, sizeof(line), stdin) != NULL) {
-		line[strcspn(line, "\r\n")] = '\0';
-		if (line[0] != '\0') add_console_line(line);
-	}
-#endif
 	return 0;
 }
 

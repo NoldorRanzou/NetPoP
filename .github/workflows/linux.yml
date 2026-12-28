@@ -1,0 +1,69 @@
+# Builds and tests the packages for Linux. They are in the page of each run, under "Artifacts".
+name: Linux
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash # it also stops when a part of a pipe fails
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: ubuntu:20.04 # its C library is old: the programs also work in everything newer
+    timeout-minutes: 40
+    steps:
+      - name: Install what is needed
+        run: |
+          apt-get update -q
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends ca-certificates git build-essential cmake pkg-config xz-utils \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev \
+            libgl1-mesa-dev libgles2-mesa-dev libdrm-dev libgbm-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev
+      - uses: actions/checkout@v4
+      - name: Build the packages
+        run: |
+          git config --global --add safe.directory '*'
+          export NETPOP_LIBS=$PWD/build/libs
+          bash tools/make_release_linux.sh 2>&1 | tee build.txt
+      - name: Build two versions that update from this computer
+        run: |
+          export NETPOP_LIBS=$PWD/build/libs
+          mkdir updates
+          cp src/config.h config.saved
+          echo '#define NETPOP_UPDATE_TEST "http://127.0.0.1:27991"' >> src/config.h
+          mkdir final && mv release/*.tar.gz final/
+          bash tools/make_release_linux.sh > /dev/null && mv release/*.tar.gz updates/
+          sed -i 's/^#define NETPOP_VERSION .*/#define NETPOP_VERSION "9.9"/' src/config.h
+          bash tools/make_release_linux.sh > /dev/null && mv release/*.tar.gz updates/
+          mv config.saved src/config.h
+          ls -l final updates
+      - uses: actions/upload-artifact@v4
+        with: {name: packages, path: final, compression-level: 0}
+      - uses: actions/upload-artifact@v4
+        with: {name: updates-only-for-the-test, path: updates, compression-level: 0, retention-days: 1}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: build-log, path: build.txt, if-no-files-found: ignore}
+  test:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {path: in}
+      - run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends xvfb xdotool imagemagick
+          bash tools/test_linux.sh in/packages in/updates-only-for-the-test results 2>&1 | tee results.txt || failed=1
+          cp results.txt results/; test -z "$failed"
+      - name: The server in a system without anything installed
+        run: |
+          mkdir bare && tar -C bare -xzf in/packages/NetPoP-Server-*.tar.gz
+          docker run --rm -v "$PWD/bare:/s" debian:11-slim bash -c 'cd /s/*/ && { timeout -s TERM 8 ./NetPoP-Server -dedicated 27015 -master off; echo "exit code $?"; }' 2>&1 | tee results/bare.txt
+          grep -q "Write help" results/bare.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: {name: test-results, path: results}
