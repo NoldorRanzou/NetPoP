@@ -114,9 +114,9 @@ F7               change your team, in Team Deathmatch
 F8               watch, or play again. While watching, Left and Right change the player
 Tab              score, in deathmatch and in a race: places, levels and matches won
 
-The menu (Esc) stops the game for everybody in co-op, and only for you in the other
-modes. In deathmatch, the others can't see you or hurt you meanwhile, and you come back
-to the same place. But if somebody has just hit you, leaving counts as a death.
+The menu (Esc) stops the game for everybody in co-op, and only for you in a race.
+In deathmatch nothing stops: you stay where you are, and the others can hurt you while
+the menu is open.
 
 In a room there are no cheats, quicksaves or fast forward. The fixes of the
 original game (Settings > Gameplay) are those of whoever has created the room, and the

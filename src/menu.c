@@ -2005,6 +2005,7 @@ void draw_confirmation_dialog(int which_dialog, const char* text) {
 	int old_highlighted_button = -1;
 	for (;;) {
 		process_events();
+		if (!play_behind_menu()) break; // NetPoP
 		key_test_paused_menu(key_test_quit());
 		process_additional_menu_input();
 
@@ -2126,15 +2127,56 @@ void draw_select_level_dialog(void) {
 
 int need_full_menu_redraw_count;
 
+// NetPoP: in a deathmatch, the game goes on while the menu is open.
+static bool live_menu_wanted = false;
+static bool live_menu_open = false;
+static surface_type* game_target_surface;
+
+void ask_for_live_menu(void) {
+	live_menu_wanted = true;
+	is_menu_shown = 1;
+}
+
+bool is_live_menu_open(void) {
+	return live_menu_open;
+}
+
+void draw_live_menu(void) {
+	if (!live_menu_wanted) return;
+	live_menu_wanted = false;
+	live_menu_open = true;
+	is_paused = 1;
+	is_menu_shown = 1;
+	draw_menu();
+	menu_was_closed();
+}
+
+bool play_behind_menu(void) {
+	if (!live_menu_open) return true;
+	if (need_close_menu) return false;
+	// The game must not notice that we are in the middle of drawing the menu.
+	surface_type* saved_target_surface = current_target_surface;
+	textstate_type saved_textstate = textstate;
+	current_target_surface = game_target_surface;
+	textstate.ptr_font = &hc_font;
+	bool goes_on = play_frame_behind_menu();
+	current_target_surface = saved_target_surface;
+	textstate = saved_textstate;
+	if (!goes_on) need_close_menu = true;
+	return goes_on;
+}
+
 void draw_menu() {
 	escape_key_suppressed = (key_states[SDL_SCANCODE_BACKSPACE] & KEYSTATE_HELD || key_states[SDL_SCANCODE_ESCAPE] & KEYSTATE_HELD);
 	surface_type* saved_target_surface = current_target_surface;
 	current_target_surface = overlay_surface;
+	game_target_surface = saved_target_surface; // NetPoP
 
 	need_close_menu = false;
 	while (!need_close_menu) {
 		clear_menu_controls();
 		process_events();
+		if (!play_behind_menu()) break; // NetPoP
 		if (process_key() != 0) {
 			break; // Menu was forcefully closed, for example by pressing Ctrl+A.
 		}
@@ -2548,6 +2590,7 @@ void load_ingame_settings(void) {
 }
 
 void menu_was_closed(void) {
+	live_menu_wanted = live_menu_open = false; // NetPoP
 	is_paused = 0;
 	is_menu_shown = 0;
 	net_pad_forget_buttons(); // NetPoP: the button that closed the menu is not for the Prince

@@ -614,16 +614,6 @@ void net_dm_give_up(void) {
 	give_up = true; // done in the next tick, because now we are in the middle of a frame
 }
 
-void net_dm_set_paused(bool paused) {
-	if (!net_dm_active()) return;
-	if (!paused) {
-		if (died_while_away) must_spawn = true; // otherwise, go on in the same place
-	} else if (Kid.alive < 0 && attacked_frames > 0) {
-		report_my_death(); // pausing is not a way to escape
-		died_while_away = true;
-	}
-}
-
 void net_dm_leave(void) {
 	bool is_dead = Kid.alive >= 0 || hitp_curr == 0;
 	if ((is_dead && dead_frames == 0) || (!is_dead && attacked_frames > 0)) {

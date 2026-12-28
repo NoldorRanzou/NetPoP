@@ -927,14 +927,6 @@ bool net_game_block_quicksave(void) {
 
 void net_game_set_paused(bool paused) {
 	if (net_config.mode == NET_MODE_OFF) return;
-	if (net_dm_active() && !net_spec_active() && paused != is_stopped) {
-		net_dm_set_paused(paused);
-		if (paused) { // the others stop seeing us at once
-			last_state.effects |= NET_EFFECT_AWAY;
-			last_state_time = SDL_GetTicks();
-			if (last_state.room != 0) net_send_state(&last_state);
-		}
-	}
 	is_stopped = paused;
 	net_set_paused(paused);
 	net_game_update();
@@ -984,6 +976,13 @@ static int get_tunic(int id) {
 	return net_has_teams() ? net_get_team(id) : id < NET_MAX_SEATS ? id : 0;
 }
 
+static bool has_tunic(const SDL_Palette* palette, int tunic) {
+	if (palette == NULL || palette->ncolors <= TUNIC_LIGHT) return true;
+	const SDL_Color* now = &palette->colors[TUNIC_LIGHT];
+	const SDL_Color* wanted = &tunic_colors[tunic][0];
+	return now->r == wanted->r && now->g == wanted->g && now->b == wanted->b;
+}
+
 static void set_tunic(SDL_Palette* palette, int tunic) {
 	if (palette == NULL || palette->ncolors <= TUNIC_LIGHT) return;
 	SDL_SetPaletteColors(palette, &tunic_colors[tunic][0], TUNIC_LIGHT, 1);
@@ -992,16 +991,15 @@ static void set_tunic(SDL_Palette* palette, int tunic) {
 
 // The local player wears their color too, so everyone sees the same.
 static void color_local_kid(void) {
-	static const chtab_type* colored_chtab = NULL;
-	static int colored_tunic = 0;
 	chtab_type* kid = chtab_addrs[id_chtab_2_kid];
 	int tunic = get_tunic(MAX(net_get_my_id(), 0));
-	if (kid == NULL || (kid == colored_chtab && tunic == colored_tunic)) return;
+	if (kid == NULL) return;
+	// The images are loaded again with each match, in the original color.
 	for (int i = 0; i < kid->n_images; ++i) {
-		if (kid->images[i] != NULL) set_tunic(kid->images[i]->format->palette, tunic);
+		if (kid->images[i] == NULL) continue;
+		SDL_Palette* palette = kid->images[i]->format->palette;
+		if (!has_tunic(palette, tunic)) set_tunic(palette, tunic);
 	}
-	colored_chtab = kid;
-	colored_tunic = tunic;
 }
 
 // Creates the copy of the Prince with a different tunic color, the first time it is needed.

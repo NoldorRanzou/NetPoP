@@ -724,6 +724,12 @@ void process_additional_menu_input(void);
 int key_test_paused_menu(int key);
 void load_ingame_settings(void);
 void menu_was_closed(void);
+// NetPoP: a deathmatch goes on behind the menu.
+void ask_for_live_menu(void);       // opens it at the end of this frame
+void draw_live_menu(void);          // called between two frames. It does nothing if nobody asked for the menu
+bool is_live_menu_open(void);
+bool play_behind_menu(void);        // called all the time by everything in the menu that waits for the user. Returns false if the menu must close
+bool play_frame_behind_menu(void);  // seg003.c. Returns false if the level must start again
 #endif
 
 // midi.c

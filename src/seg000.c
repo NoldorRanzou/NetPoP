@@ -198,6 +198,7 @@ jmp_buf setjmp_buf;
 // seg000:0358
 void start_game() {
 	net_game_set_paused(false); // NetPoP
+	if (is_live_menu_open()) menu_was_closed(); // NetPoP
 #ifdef USE_COPYPROT
 	word which_entry;
 	word entry_used[40];
@@ -1754,6 +1755,7 @@ int do_paused() {
 	control_shift = CONTROL_RELEASED;
 	control_y = CONTROL_RELEASED;
 	control_x = CONTROL_RELEASED;
+	if (is_live_menu_open()) return 0; // NetPoP: the keys are for the menu
 	if (is_joyst_mode) {
 		read_joyst_control();
 	} else {
@@ -1762,6 +1764,10 @@ int do_paused() {
 	key = process_key();
 	if (is_ending_sequence && is_paused) {
 		is_paused = 0; // fix being able to pause the game during the ending sequence
+	}
+	if (is_paused && net_dm_active()) { // NetPoP: the match doesn't stop
+		is_paused = 0;
+		ask_for_live_menu();
 	}
 	if (is_paused) {
 		// feather fall gets interrupted by pause
@@ -1874,12 +1880,14 @@ int showmessage_any_key(char *text,int arg_4,void *arg_0) {
 	last_any_key_scancode = 0; // Don't leak the Enter keypress (which opened the dialog) into the dialog.
 	do {
 		idle();
+		bool goes_on = play_behind_menu(); // NetPoP
 		clear_kbd_buf(); // Don't leak the pressed key into the menu.
 		key = last_any_key_scancode; // Press any key to continue...
 		last_any_key_scancode = 0;
 		// NetPoP: any button of the gamepad closes the dialog too.
 		last_any_pad_button = net_pad_take_pressed();
 		if (last_any_pad_button != 0) key = SDL_SCANCODE_ESCAPE;
+		if (!goes_on) key = SDL_SCANCODE_ESCAPE;
 	} while(key == 0);
 	need_full_redraw = 1; // lazy: instead of neatly restoring only the relevant part, just redraw the whole screen
 	return key;

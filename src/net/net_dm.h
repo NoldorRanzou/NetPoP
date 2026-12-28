@@ -44,7 +44,6 @@ void net_dm_leave(void); // the local player is going to watch
 void net_dm_come_back(void);
 
 // ---- Called by net_game.c ----
-void net_dm_set_paused(bool paused);
 bool net_dm_take_restart(void); // host: returns true once when a new match must start
 
 // ---- Called by the game ----

@@ -34,7 +34,7 @@ enum {
 	NET_EFFECT_SHIELD = 1,   // can't be hurt
 	NET_EFFECT_STRENGTH = 2, // the next hit takes two hit points
 	NET_EFFECT_SHADOW = 4,   // almost invisible
-	NET_EFFECT_AWAY = 8,     // paused the game: out of the arena
+	NET_EFFECT_AWAY = 8,     // paused the game: out of the arena. Only sent by versions before 0.17
 };
 
 // The levels of the host are sent to the players who have different ones.

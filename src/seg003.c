@@ -399,6 +399,7 @@ int play_level_2() {
 				draw_game_frame();
 				flash_if_hurt();
 				remove_flash_if_hurt();
+				draw_live_menu(); // NetPoP
 				do_simple_wait(timer_1);
 			} else {
 				stop_sounds();
@@ -417,6 +418,23 @@ int play_level_2() {
 			}
 		}
 	}
+}
+
+// NetPoP: the same as in play_level_2(), when it is time for the next frame.
+bool play_frame_behind_menu(void) {
+	if (!has_timer_stopped(timer_1)) return true;
+	set_timer_length(timer_1, Kid.sword == sword_2_drawn ? custom->fight_speed : custom->base_speed);
+	guardhp_delta = 0;
+	hitp_delta = 0;
+	timers();
+	play_frame();
+	net_game_tick();
+	if (is_restart_level || next_level != current_level) return false;
+	draw_game_frame();
+	flash_if_hurt();
+	remove_flash_if_hurt();
+	update_screen();
+	return true;
 }
 
 // seg003:0576
