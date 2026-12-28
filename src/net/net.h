@@ -226,6 +226,11 @@ void net_set_race_level(int level);
 // Forgets the current race: the game has ended for this player.
 void net_end_race(void);
 
+// Host: the race ends for the whole room, and all go back to the lobby.
+void net_stop_race(void);
+// Client: returns true only once after the host has done that.
+bool net_take_race_stop(void);
+
 // Host: starts a race for the whole room.
 void net_start_race(const net_race_type* race);
 

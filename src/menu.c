@@ -112,6 +112,7 @@ enum menu_dialog_ids {
 	DIALOG_NONE,
 	DIALOG_RESTORE_DEFAULT_SETTINGS,
 	DIALOG_CONFIRM_QUIT,
+	DIALOG_CONFIRM_LOBBY, // NetPoP
 	DIALOG_SELECT_LEVEL,
 };
 
@@ -1296,6 +1297,11 @@ void pause_menu_clicked(pause_menu_item_type* item) {
 			controlled_area = 0;
 			break;
 		case PAUSE_MENU_RESTART_GAME:
+			if (net_game_must_confirm_lobby()) { // NetPoP
+				current_dialog_box = DIALOG_CONFIRM_LOBBY;
+				current_dialog_text = "End the match\nfor everybody?";
+				break;
+			}
 			last_key_scancode = SDL_SCANCODE_R | WITH_CTRL;
 			break;
 		case PAUSE_MENU_QUIT_GAME:
@@ -1368,7 +1374,7 @@ void draw_pause_menu_item(pause_menu_item_type* item, rect_type* parent, int* y_
 	}
 	const char* text = item->text;
 	if (item->id == PAUSE_MENU_RESTART_LEVEL && net_dm_active()) text = "GIVE UP"; // NetPoP
-	if (item->id == PAUSE_MENU_RESTART_GAME && !net_game_is_offline) text = "BACK TO THE TITLE"; // NetPoP
+	if (item->id == PAUSE_MENU_RESTART_GAME && !net_game_is_offline) text = "BACK TO THE LOBBY"; // NetPoP
 	show_text_with_color(&text_rect, halign_center, valign_top, text, text_color);
 	*y_offset += 13;
 
@@ -1946,6 +1952,9 @@ void confirmation_dialog_result(int which_dialog, int button) {
 		} else if (which_dialog == DIALOG_CONFIRM_QUIT) {
 			last_key_scancode = SDL_SCANCODE_Q | WITH_CTRL;
 			key_test_quit();
+		} else if (which_dialog == DIALOG_CONFIRM_LOBBY) { // NetPoP
+			net_game_lobby_confirmed = true;
+			last_key_scancode = SDL_SCANCODE_R | WITH_CTRL;
 		}
 	} else {
 		play_menu_sound(sound_22_loose_shake_3);

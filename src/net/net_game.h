@@ -19,7 +19,7 @@ void net_game_start(void);
 
 // Room list: these can be used on the title screen. They return false if something is wrong, with an explanation in "error".
 bool net_game_join(int port, char* error, int error_size); // the address is in net_config
-bool net_game_create_room(int mode, char* error, int error_size);
+bool net_game_create_room(int mode, const char* name, int map, char* error, int error_size);
 void net_game_leave_room(void);
 bool net_game_save_config(void);
 
@@ -84,6 +84,20 @@ bool net_game_blocks_key(int key);
 dat_type* net_game_open_levelset(void);
 // Returns true if a deathmatch here would use one of the sample arenas.
 bool net_game_uses_sample_arena(void);
+
+// To choose the levels of a new room: fills the list of maps for this mode (NET_GAME_* or NET_ROOM_MODE_TEAMS), and returns the usual one.
+// A map without a name: the original levels.
+int net_game_find_maps_for_room(int mode);
+int net_game_get_next_map(void); // while in a room
+
+// In a room: leaves the match and shows the room. If it is the host, the match ends for all.
+// Returns false if not in a room. Otherwise, it doesn't return.
+bool net_game_back_to_lobby(void);
+// Leaving would end the match of other people: ask first. The answer counts for the next key.
+bool net_game_must_confirm_lobby(void);
+extern bool net_game_lobby_confirmed;
+// In the lobby: starts the match, or goes to the one in progress. It only returns if that is not possible now.
+void net_game_play_from_lobby(void);
 
 // Host, deathmatch: the maps that can be played. Without a cycle, the current one and those of the folder "levels".
 int net_game_get_map_count(void);

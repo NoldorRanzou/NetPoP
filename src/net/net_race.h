@@ -14,5 +14,9 @@ void net_race_draw_table(rect_type* drawn_rect);
 // The local player has pressed a key on the title screen.
 // Returns false if it must not start a game: they have already finished, or the others are still racing.
 bool net_race_may_start(void);
+// Returns true if this player has finished the race in progress.
+bool net_race_have_i_finished(void);
+// The host has to press the key again.
+bool net_race_is_asking(void);
 
 #endif

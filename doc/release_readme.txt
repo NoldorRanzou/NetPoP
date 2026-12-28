@@ -40,8 +40,18 @@ netpop.cfg, next to NetPoP.exe. You can create it with Notepad:
 To create a room that people can enter from the Internet, your router must send
 UDP port 27015 to your PC ("port forwarding").
 
-When everybody is in, the host leaves the F2 screen and presses any key to start.
-More players can join later.
+Creating a room (C) shows all its options: mode, name, map, recording, spectators and the
+rules of deathmatch. Up and down choose one, left and right change it, ENTER creates the room.
+
+Then you are in the lobby, with the list of players. When everybody is in, the host presses
+ENTER to start. More players can join later. The other keys of the lobby:
+
+O  options of the next match, only for the host
+T  chat                         N  your name
+F7 change your team             L  leave the room
+
+To go back there while playing: Esc > Back to the lobby. ENTER returns to the match. If you
+are the host, the match ends for everybody, and the game asks first.
 
 
 UPDATES
@@ -112,8 +122,12 @@ Back             in a room, while you hold it: score, places and matches won
 On the title screen:
 Back             list of rooms (F2)
 Y                replays (F3)
-Start            start the match, if you are the host
+
+In the lobby of a room:
+A or Start       start the match, if you are the host, or go back to it
+X                options of the next match, only for the host
 LB               change your team, in Team Deathmatch
+RB, Y            change your name, leave the room
 
 In the lists, the D-pad or the left stick choose, A accepts, and B goes back. The buttons for
 the rest are at the bottom of each screen. To write your name or an address: up and down
@@ -177,8 +191,8 @@ H                hide or show the line with the name and the time
 Tab              score, in deathmatch and in a race
 Esc              back to the list
 
-Whoever creates the room decides if the matches can be recorded: with D when creating it
-(F2, then C), in Settings > General > Record online matches, or with -demos 0 or 1.
+Whoever creates the room decides if the matches can be recorded: with "Recording"
+in the options of the room, in Settings > General > Record online matches, or with -demos 0 or 1.
 A change counts from the next match. Dedicated servers don't record anything themselves.
 Replays from versions that can't play together with yours are shown in gray: they don't work.
 

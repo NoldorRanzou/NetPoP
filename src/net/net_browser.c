@@ -12,6 +12,8 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_game.h"
 #include "net_lobby.h"
 #include "net_pad.h"
+#include "net_race.h"
+#include "net_setup.h"
 #include "net_update.h"
 
 extern char last_text_input; // seg009.c
@@ -21,7 +23,7 @@ extern char last_text_input; // seg009.c
 #define IGNORE_KEYS_MS 700 // after closing: the key may still be held down, and any key starts the game
 #define REDRAW_MS 100
 
-static enum { CLOSED, LIST, NEW_ROOM, EDIT_NAME, EDIT_ADDRESS, JOINING, IN_ROOM, REPLAYS } screen = CLOSED;
+static enum { CLOSED, LIST, NEW_ROOM, OPTIONS, EDIT_NAME, EDIT_ADDRESS, EDIT_ROOM_NAME, JOINING, IN_ROOM, REPLAYS } screen = CLOSED;
 static int selected_replay = 0;
 static int first_replay = 0;
 static bool delete_asked = false;
@@ -30,10 +32,11 @@ static bool is_title = false;
 static uint32_t selected_id;
 static int selected = 0;
 static int first_visible = 0;
-static int new_mode = NET_GAME_RACE;
+static bool wants_lobby = false; // as soon as we are in the room
 static char typed[128];
 static char message[256] = "";
 static Uint32 close_time = 0;
+static bool forced_lobby = false;
 static enum { NO_BOX, NAME_BOX, CHAT_BOX, TEAM_CHAT_BOX } box = NO_BOX; // for typing without stopping the game
 static int opening_key = 0; // the key that has opened the box may still be held down
 static bool ignore_repeats = false;
@@ -74,7 +77,7 @@ static void join(const char* address, int port, bool spectate) {
 static void create_room(void) {
 	char error[256];
 	net_config.spectate = false;
-	if (net_game_create_room(new_mode, error, sizeof(error))) screen = IN_ROOM;
+	if (net_setup_create_room(error, sizeof(error))) screen = IN_ROOM;
 	else show_list(error);
 }
 
@@ -230,7 +233,7 @@ static void leave_name_screen(const char* text) {
 static void pick_letter(int key, int max_length) {
 	static const char name_letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_ ";
 	static const char address_letters[] = "0123456789.:-abcdefghijklmnopqrstuvwxyz";
-	const char* letters = screen == EDIT_NAME ? name_letters : address_letters;
+	const char* letters = screen == EDIT_ADDRESS ? address_letters : name_letters;
 	int count = (int)strlen(letters);
 	int length = (int)strlen(typed);
 	if (key == SDL_SCANCODE_LEFT) {
@@ -248,7 +251,10 @@ static void pick_letter(int key, int max_length) {
 }
 
 static void type_key(int key, char letter) {
-	if (key == SDL_SCANCODE_ESCAPE) {
+	if (screen == EDIT_ROOM_NAME && (key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_RETURN)) {
+		if (key == SDL_SCANCODE_RETURN) net_setup_set_name(typed);
+		screen = NEW_ROOM;
+	} else if (key == SDL_SCANCODE_ESCAPE) {
 		leave_name_screen("");
 	} else if (key == SDL_SCANCODE_RETURN) {
 		if (screen == EDIT_ADDRESS) {
@@ -257,9 +263,9 @@ static void type_key(int key, char letter) {
 			leave_name_screen(accept_name() ? "" : "Could not save the name in netpop.cfg");
 		}
 	} else {
-		int max_length = screen == EDIT_NAME ? 16 : 63;
+		int max_length = screen == EDIT_NAME ? 16 : screen == EDIT_ROOM_NAME ? 30 : 63;
 		if (key == SDL_SCANCODE_UP || key == SDL_SCANCODE_DOWN || key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT) pick_letter(key, max_length);
-		else edit_text(key, letter, max_length, screen == EDIT_NAME);
+		else edit_text(key, letter, max_length, screen != EDIT_ADDRESS);
 	}
 }
 
@@ -273,7 +279,10 @@ static void list_key(int key) {
 		case SDL_SCANCODE_RETURN:   join_selected(false); break;
 		case SDL_SCANCODE_W:        join_selected(true); break;
 		case SDL_SCANCODE_R:        net_lobby_refresh(); break;
-		case SDL_SCANCODE_C:        screen = NEW_ROOM; break;
+		case SDL_SCANCODE_C:
+			net_setup_open(false);
+			screen = NEW_ROOM;
+			break;
 		case SDL_SCANCODE_N:        start_typing(EDIT_NAME, net_config.player_name); break;
 		case SDL_SCANCODE_T:
 			net_config.team = (net_config.team + 1) % (NET_TEAM_BLUE + 1);
@@ -286,8 +295,8 @@ static void list_key(int key) {
 	}
 }
 
-static bool new_room_has_arena(void) {
-	return new_mode >= NET_GAME_DEATHMATCH && net_game_uses_sample_arena();
+static bool can_change_options(void) {
+	return net_config.mode == NET_MODE_HOST && !net_config.dedicated;
 }
 
 static void handle_key(int key, char letter) {
@@ -296,16 +305,20 @@ static void handle_key(int key, char letter) {
 			list_key(key);
 			break;
 		case NEW_ROOM:
-			if (key == SDL_SCANCODE_UP) new_mode = MAX(new_mode - 1, NET_GAME_RACE);
-			else if (key == SDL_SCANCODE_DOWN) new_mode = MIN(new_mode + 1, NET_ROOM_MODE_TEAMS);
-			else if ((key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT) && new_room_has_arena()) net_config.arena = net_config.arena == 1 ? 2 : 1;
-			else if (key == SDL_SCANCODE_D) {
-				net_demo_enabled = !net_demo_enabled;
-				net_demo_setting_changed();
+			switch (net_setup_key(key)) {
+				case NET_SETUP_ACCEPT:    create_room(); break;
+				case NET_SETUP_BACK:      show_list(""); break;
+				case NET_SETUP_TYPE_NAME: start_typing(EDIT_ROOM_NAME, net_setup_get_name()); break;
+				default: break;
 			}
-			else if (key == SDL_SCANCODE_RETURN) create_room();
-			else if (key == SDL_SCANCODE_ESCAPE) show_list("");
 			break;
+		case OPTIONS:
+			if (net_setup_key(key) != NET_SETUP_NOTHING) {
+				net_setup_close();
+				screen = IN_ROOM;
+			}
+			break;
+		case EDIT_ROOM_NAME:
 		case EDIT_NAME:
 		case EDIT_ADDRESS:
 			type_key(key, letter);
@@ -327,7 +340,12 @@ static void handle_key(int key, char letter) {
 			} else if (key == SDL_SCANCODE_L) {
 				net_game_leave_room();
 				show_list("");
-			} else if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_F2) {
+			} else if (key == SDL_SCANCODE_O && can_change_options()) {
+				net_setup_open(true);
+				screen = OPTIONS;
+			} else if (key == SDL_SCANCODE_RETURN) {
+				net_game_play_from_lobby();
+			} else if (key == SDL_SCANCODE_ESCAPE || key == SDL_SCANCODE_F2) {
 				close_browser();
 			}
 			break;
@@ -364,12 +382,13 @@ int net_browser_get_pad_key(int button) {
 			if (button == SDL_CONTROLLER_BUTTON_START) return SDL_SCANCODE_N;
 			break;
 		case NEW_ROOM:
-			if (is_x) return SDL_SCANCODE_D;
 			break;
 		case IN_ROOM:
 			if (is_y) return SDL_SCANCODE_L;
 			if (button == SDL_CONTROLLER_BUTTON_LEFTSHOULDER) return SDL_SCANCODE_F7;
-			if (button == SDL_CONTROLLER_BUTTON_START) return SDL_SCANCODE_N;
+			if (button == SDL_CONTROLLER_BUTTON_START) return SDL_SCANCODE_RETURN;
+			if (button == SDL_CONTROLLER_BUTTON_RIGHTSHOULDER) return SDL_SCANCODE_N;
+			if (is_x) return SDL_SCANCODE_O;
 			break;
 		case REPLAYS:
 			if (is_y) return SDL_SCANCODE_DELETE;
@@ -393,7 +412,7 @@ static void update(void) {
 			net_game_leave_room();
 			show_list(text);
 		}
-	} else if (screen == IN_ROOM && net_get_my_id() < 0) { // the host has closed the room
+	} else if ((screen == IN_ROOM || screen == OPTIONS) && net_get_my_id() < 0) { // the host has closed the room
 		char text[160];
 		snprintf(text, sizeof(text), "%s", net_get_status());
 		net_game_leave_room();
@@ -401,8 +420,16 @@ static void update(void) {
 	}
 }
 
+void net_browser_open_lobby(void) {
+	if (is_title && start_level < 0) screen = IN_ROOM;
+	else forced_lobby = true;
+}
+
 void net_browser_title_started(void) {
 	is_title = true;
+	wants_lobby = true;
+	if (forced_lobby && net_get_my_id() >= 0) screen = IN_ROOM;
+	forced_lobby = false;
 	if (box == NAME_BOX) box = NO_BOX;
 	if (net_demo_has_started()) {
 		net_game_leave_room();
@@ -428,6 +455,10 @@ bool net_browser_key(int key) {
 	char letter = last_text_input;
 	last_text_input = 0;
 	if (box != NO_BOX) key = letter = 0; // these are for the box
+	if (screen == CLOSED && wants_lobby && !net_config.dedicated && net_get_my_id() >= 0 && !net_is_playing_demo() && !net_race_shows_table()) {
+		wants_lobby = false;
+		screen = IN_ROOM;
+	}
 	if (screen != CLOSED) {
 		if (key != 0 || letter != 0) handle_key(key & ~WITH_SHIFT, letter);
 		update();
@@ -455,8 +486,8 @@ bool net_browser_key(int key) {
 
 // ---- Drawing ----
 
-// Shortens the text until it fits.
-static void draw_line(int left, int right, int y, int align, const char* source, int color) {
+#define draw_line net_browser_draw_line
+void net_browser_draw_line(int left, int right, int y, int align, const char* source, int color) {
 	char text[160];
 	net_game_copy_name(text, sizeof(text), source);
 	int length = (int)strlen(text);
@@ -563,33 +594,6 @@ static void draw_typing(const char* title, const char* help) {
 	draw_line(8, 312, 190, halign_center, net_pad_is_used() ? "A: ACCEPT   B: CLOSE" : "ENTER: ACCEPT   ESC: BACK", color_14_brightyellow);
 }
 
-static void draw_new_room(void) {
-	static const char* const help[] = {
-		"Up to 8 players. The first one to finish the 12 levels wins.",
-		"Up to 4 players go through the levels together.",
-		"Up to 8 players fight in an arena.",
-		"Red against blue in an arena, up to 8 players.",
-	};
-	draw_line(8, 312, 40, halign_center, "NEW ROOM", color_14_brightyellow);
-	for (int i = NET_GAME_RACE; i <= NET_ROOM_MODE_TEAMS; ++i) {
-		int y = 64 + i * 14;
-		if (i == new_mode) {
-			rect_type bar = {(short)(y - 2), 100, (short)(y + 10), 220};
-			draw_rect_with_alpha(&bar, color_1_blue, 255);
-		}
-		draw_line(100, 220, y, halign_center, i == NET_ROOM_MODE_TEAMS ? "TEAM DEATHMATCH" : mode_names[i], i == new_mode ? color_15_brightwhite : color_7_lightgray);
-	}
-	draw_paragraph(122, 24, help[new_mode], color_11_brightcyan);
-	if (new_room_has_arena()) {
-		draw_line(8, 312, 144, halign_center, net_config.arena == 2 ? "< ARENA: SMALL, 2 TO 4 PLAYERS >" : "< ARENA: BIG, UP TO 8 PLAYERS >", color_15_brightwhite);
-		draw_line(8, 312, 155, halign_center, "LEFT, RIGHT: CHANGE THE ARENA", color_7_lightgray);
-	}
-	char text[80];
-	snprintf(text, sizeof(text), "%s: THE PLAYERS MAY RECORD THE MATCHES: %s", net_pad_is_used() ? "X" : "D", net_demo_enabled ? "YES" : "NO");
-	draw_line(8, 312, 171, halign_center, text, color_15_brightwhite);
-	draw_line(8, 312, 190, halign_center, net_pad_is_used() ? "A: CREATE   B: CLOSE" : "ENTER: CREATE   ESC: BACK", color_14_brightyellow);
-}
-
 static void draw_replays(void) {
 	char text[160];
 	draw_line(8, 200, 6, halign_left, "REPLAYS", color_14_brightyellow);
@@ -637,9 +641,27 @@ static void draw_replays(void) {
 	draw_line(8, 312, 190, halign_center, net_pad_is_used() ? "A: PLAY   Y: DELETE   B: CLOSE" : "ENTER: PLAY   DEL: DELETE   ESC: BACK", color_14_brightyellow);
 }
 
+// What the main key does now.
+static void draw_lobby_action(void) {
+	char text[64];
+	const char* key = net_pad_is_used() ? "A" : "ENTER";
+	const char* action = NULL;
+	if (net_race_is_asking()) {
+		snprintf(text, sizeof(text), "%s AGAIN: END THIS RACE AND START ANOTHER", key);
+		draw_line(8, 312, 22, halign_center, text, color_12_brightred);
+		return;
+	}
+	if (net_config.mode == NET_MODE_HOST) action = "START THE MATCH";
+	else if (net_get_race(NULL) && !net_race_have_i_finished()) action = "GO TO THE MATCH";
+	if (action != NULL) snprintf(text, sizeof(text), "%s: %s", key, action);
+	else snprintf(text, sizeof(text), "%s", net_host_is_dedicated() ? "THE MATCH STARTS SOON" : "THE HOST STARTS THE MATCH");
+	draw_line(8, 312, 22, halign_center, text, color_15_brightwhite);
+}
+
 static void draw_room_screen(void) {
 	int y = 40;
-	draw_paragraph(10, 22, net_get_status(), color_14_brightyellow);
+	draw_line(8, 312, 8, halign_center, net_get_status(), color_14_brightyellow);
+	draw_lobby_action();
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
 		if (id != net_get_my_id() && !net_player_exists(id)) continue;
 		char text[80];
@@ -654,8 +676,11 @@ static void draw_room_screen(void) {
 		}
 		y += 11;
 	}
+	char text[80];
+	const char* options = !can_change_options() ? "" : net_pad_is_used() ? "X: OPTIONS   " : "O: OPTIONS   ";
+	snprintf(text, sizeof(text), net_pad_is_used() ? "%sRB: YOUR NAME   Y: LEAVE" : "%sT: CHAT   N: YOUR NAME   L: LEAVE", options);
 	if (net_has_teams()) draw_line(8, 312, 178, halign_center, net_pad_is_used() ? "LB: CHANGE YOUR TEAM" : "F7: CHANGE YOUR TEAM   Y: CHAT WITH YOUR TEAM", get_team_color(net_get_team(net_get_my_id())));
-	draw_line(8, 312, 190, halign_center, net_pad_is_used() ? "A: CLOSE   START: YOUR NAME   Y: LEAVE" : "ENTER: BACK   T: CHAT   N: YOUR NAME   L: LEAVE", color_14_brightyellow);
+	draw_line(8, 312, 190, halign_center, text, color_14_brightyellow);
 }
 
 bool net_browser_game_key(int key) {
@@ -760,7 +785,9 @@ void net_browser_draw(rect_type* drawn_rect) {
 	switch (screen) {
 		case CLOSED:       draw_title_line(); break;
 		case LIST:         draw_list(); break;
-		case NEW_ROOM:     draw_new_room(); break;
+		case NEW_ROOM:
+		case OPTIONS:      net_setup_draw(); break;
+		case EDIT_ROOM_NAME: draw_typing("NAME OF THE ROOM", "The others will see it in the list"); break;
 		case EDIT_NAME:    draw_typing("YOUR NAME", "The others will see it"); break;
 		case EDIT_ADDRESS: draw_typing("ADDRESS OF THE ROOM", "For example: 192.168.1.20:27015"); break;
 		case JOINING:

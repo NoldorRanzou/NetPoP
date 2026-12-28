@@ -8,6 +8,12 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 // Called when the title starts.
 void net_browser_title_started(void);
 
+// Shows the players of the room: now, or when the title starts.
+void net_browser_open_lobby(void);
+
+// For the screens of other files. Shortens the text until it fits.
+void net_browser_draw_line(int left, int right, int y, int align, const char* source, int color);
+
 // Called on the title screen every time the keyboard is read. Returns true if the game must ignore the key.
 bool net_browser_key(int key);
 

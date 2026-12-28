@@ -5,6 +5,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "../common.h"
 #include "net.h"
 #include "net_ban.h"
+#include "net_browser.h"
 #include "net_cli.h"
 #include "net_coop.h"
 #include "net_demo.h"
@@ -247,6 +248,9 @@ static void get_map_name(const char* path, char* name, int size) {
 }
 
 static void add_map(const char* path) {
+	for (int i = 0; i < map_count; ++i) {
+		if (strcmp(maps[i], path) == 0) return;
+	}
 	if (map_count < COUNT(maps) && strlen(path) < NET_PATH_SIZE) strcpy(maps[map_count++], path);
 }
 
@@ -357,6 +361,33 @@ static void find_other_maps(void) {
 	}
 }
 
+int net_game_get_next_map(void) {
+	if (map_count == 0) return 0;
+	return net_get_race(NULL) ? get_next_map() : current_map; // between two matches, it has already changed
+}
+
+int net_game_find_maps_for_room(int mode) {
+	bool is_deathmatch = mode >= NET_GAME_DEATHMATCH;
+	map_count = 0;
+	if (!net_game_uses_sample_arena()) add_map(net_config.levelset_path); // chosen by the player with -levelset
+	else if (!is_deathmatch) add_map("");
+	add_all_maps();
+	int usual = 0;
+	for (int i = 1; i < map_count; ++i) {
+		char name[NET_MAP_NAME_SIZE];
+		get_map_name(maps[i], name, sizeof(name));
+		bool is_arena = strcmp(name, "arena1") == 0 || strcmp(name, "arena2") == 0;
+		if (is_deathmatch) {
+			if (is_arena && net_game_uses_sample_arena() && name[5] == '0' + net_config.arena) usual = i;
+		} else if (is_arena) { // these are only for fighting
+			memmove(maps[i], maps[i + 1], (size_t)(map_count - i - 1) * sizeof(maps[0]));
+			--map_count;
+			--i;
+		}
+	}
+	return usual;
+}
+
 int net_game_get_map_count(void) {
 	return map_count;
 }
@@ -461,17 +492,30 @@ bool net_game_join(int port, char* error, int error_size) {
 	return false;
 }
 
-bool net_game_create_room(int mode, char* error, int error_size) {
+bool net_game_create_room(int mode, const char* name, int map, char* error, int error_size) {
+	static char path[NET_PATH_SIZE], user_path[NET_PATH_SIZE];
+	bool has_user_path = !net_game_uses_sample_arena();
+	snprintf(user_path, sizeof(user_path), "%s", net_config.levelset_path);
+	snprintf(path, sizeof(path), "%s", map >= 0 && map < map_count ? maps[map] : "");
 	net_game_leave_room();
 	net_config.map_count = 0;
+	if (map >= map_count && map_count > 1) {
+		net_config.map_count = 1;
+		strcpy(net_config.maps[0], "all");
+	}
 	net_config.mode = NET_MODE_HOST;
 	net_config.teams = mode == NET_ROOM_MODE_TEAMS;
 	net_config.game_mode = net_config.teams ? NET_GAME_DEATHMATCH : (net_game_mode_type)mode;
-	snprintf(net_config.room_name, sizeof(net_config.room_name), "%s's room", net_config.player_name);
+	snprintf(net_config.room_name, sizeof(net_config.room_name), "%s", name);
+	bool is_user_path = has_user_path && strcmp(path, user_path) == 0;
 	// Another room on this computer may be using the first port.
 	for (int i = 0; i < 10; ++i) {
 		net_config.port = (uint16_t)(NET_DEFAULT_PORT + i);
-		if (open_room(error, error_size)) return true;
+		uses_default_arena = false;
+		snprintf(net_config.levelset_path, sizeof(net_config.levelset_path), "%s", path);
+		bool ok = open_room(error, error_size);
+		if (!is_user_path) uses_default_arena = true; // another room chooses its levels again
+		if (ok) return true;
 	}
 	net_game_leave_room();
 	return false;
@@ -515,6 +559,10 @@ bool net_game_blocks_key(int key) {
 		case SDL_SCANCODE_G | WITH_CTRL: // in co-op, it is useful to go on another day
 			if (net_shares_level() && !net_is_deathmatch()) return false;
 			break;
+		case SDL_SCANCODE_R | WITH_CTRL:
+			if (start_level < 0 || !net_game_must_confirm_lobby() || net_game_lobby_confirmed) return false;
+			net_game_show_message("", "TO LEAVE, USE THE MENU: ESC");
+			return true;
 		case SDL_SCANCODE_TAB: // the title: play a recording
 			return start_level < 0;
 		case SDL_SCANCODE_TAB | WITH_CTRL:
@@ -674,17 +722,51 @@ void net_game_check_race(void) {
 		prepare_start();
 		start_game(); // doesn't return
 	}
+	if (net_take_race_stop() && start_level >= 0) net_game_back_to_lobby(); // doesn't return
 	if (net_config.mode == NET_MODE_CLIENT && net_take_race_start()) start_race_here();
 }
 
 bool net_game_may_start(void) {
-	if (net_config.dedicated || !net_race_may_start()) return false;
-	if (net_config.mode != NET_MODE_CLIENT || net_get_my_id() < 0) return true; // outside a room you can play alone
-	if (net_get_race(NULL)) start_race_here(); // go back to a race that is still in progress
+	if (net_config.dedicated) return false;
+	if (net_get_my_id() < 0) return true; // outside a room you can play alone
+	net_browser_open_lobby();
 	return false;
 }
 
+bool net_game_lobby_confirmed = false;
+
+bool net_game_must_confirm_lobby(void) {
+	return net_config.mode == NET_MODE_HOST && net_get_race(NULL) && net_count_players() + net_count_spectators() > 1;
+}
+
+bool net_game_back_to_lobby(void) {
+	net_game_lobby_confirmed = false;
+	if (net_get_my_id() < 0 || net_is_playing_demo()) return false;
+	if (net_config.mode == NET_MODE_HOST) {
+		bool was_playing = net_get_race(NULL);
+		net_stop_race();
+		if (was_playing) go_to_next_map();
+	}
+	net_browser_open_lobby();
+	start_level = -1;
+	prepare_start();
+	start_game(); // doesn't return
+	return true;
+}
+
+void net_game_play_from_lobby(void) {
+	if (net_config.dedicated || !net_race_may_start()) return;
+	if (net_config.mode == NET_MODE_CLIENT) {
+		start_race_here(); // a match in progress. Returns if there is none
+		return;
+	}
+	start_level = custom->first_level;
+	prepare_start();
+	start_game(); // doesn't return
+}
+
 void net_game_new_game(int level) {
+	if (level > 0) net_browser_is_shown(); // closes the lobby, also for a spectator
 	net_spec_new_game(level);
 	if (net_config.mode == NET_MODE_HOST && level > 0 && !demo_mode) {
 		if (net_config.game_mode == NET_GAME_DEATHMATCH) {

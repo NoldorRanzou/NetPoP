@@ -42,6 +42,7 @@ enum {
 	PKT_NAME,          // client -> host: name. host -> clients: player, name
 	PKT_CHAT,          // client -> host: only for the team, text. host -> clients: player, only for the team, text
 	PKT_STANDINGS,     // host -> clients: wins of each team; for each player: number, wins, last level finished, place, seconds. Version 0.10 ignores it
+	PKT_RACE_STOP,     // host -> clients: the match has ended, back to the lobby. Version 0.12 ignores it
 	PKT_TEXT,          // host -> clients: a line for the chat. Version 0.10 ignores it
 	PKT_MAP,           // host -> clients: name of this map and of the next one. Version 0.10 ignores it
 };
@@ -237,7 +238,7 @@ static void show_room_status(void) {
 	const char* hint = "";
 	if (!race.active) {
 		if (server_kind != SERVER_PLAYS) hint = " - Waiting for players";
-		else hint = (my_id == 0) ? " - Press any key to start" : " - Waiting for the host";
+		else hint = (my_id == 0) ? " - Ready to start" : " - Waiting for the host";
 	}
 	set_status("%s (%d/%d%s)%s", room_name, net_count_players(), net_get_max_players(), watching, hint);
 }
@@ -474,7 +475,10 @@ static void receive_state(buffer_type* b, int id) {
 #define TICKS_PER_MINUTE 720
 #define TICKS_PER_SECOND 12
 
+static bool was_stopped = false;
+
 static void begin_race(uint8_t number, const net_race_type* info) {
+	was_stopped = false;
 	net_stop_recording();
 	snapshot_first = false;
 	memset(&race, 0, sizeof(race));
@@ -1142,6 +1146,13 @@ static void client_receive(buffer_type* in) {
 		int place = get_u8(in);
 		if (in->error || id >= NET_MAX_PLAYERS || !players[id].active || level > NET_GAME_END) return;
 		add_place(id, level, place);
+	} else if (type == PKT_RACE_STOP && my_id >= 0) {
+		uint8_t number = get_u8(in);
+		if (in->error || !race.active || number != race.number) return;
+		net_log("The host has ended the match");
+		add_notice(NET_NOTICE_TEXT, 0, "The host has ended the match");
+		net_end_race();
+		was_stopped = true;
 	} else if (type == PKT_TEXT && my_id >= 0) {
 		char text[NET_CHAT_SIZE];
 		get_text(in, text, sizeof(text));
@@ -1877,6 +1888,22 @@ void net_end_race(void) {
 	net_stop_recording();
 	race.active = false;
 	show_room_status();
+}
+
+void net_stop_race(void) {
+	if (host == NULL || my_id != 0 || !race.active) return;
+	buffer_type out = {0};
+	put_u8(&out, PKT_RACE_STOP);
+	put_u8(&out, race.number);
+	send_to_others(&out, 0);
+	net_log("The host has ended the match");
+	net_end_race();
+}
+
+bool net_take_race_stop(void) {
+	bool result = was_stopped && !race.active;
+	was_stopped = false;
+	return result;
 }
 
 void net_start_race(const net_race_type* info) {

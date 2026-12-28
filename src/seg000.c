@@ -661,6 +661,7 @@ int process_key() {
 		break;
 		*/
 		case SDL_SCANCODE_R | WITH_CTRL: // Ctrl+R
+			if (net_game_back_to_lobby()) break; // NetPoP
 			start_level = -1;
 #ifdef USE_MENU
 			if (is_menu_shown) menu_was_closed(); // Do necessary cleanup.

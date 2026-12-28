@@ -42,12 +42,20 @@ static bool was_asked(void) {
 	return asked_time != 0 && SDL_GetTicks() - asked_time < CONFIRM_MS;
 }
 
+bool net_race_have_i_finished(void) {
+	return is_racing() && has_finished(net_get_my_id());
+}
+
+bool net_race_is_asking(void) {
+	return is_racing() && was_asked();
+}
+
 bool net_race_shows_table(void) {
 	if (!is_racing()) return false;
 	bool wants_it = (key_states[SDL_SCANCODE_TAB] & KEYSTATE_HELD) != 0 || is_race_over();
 	if (start_level >= 0) return wants_it && !is_cutscene && !is_ending_sequence;
 	if (!net_browser_is_shown() || net_browser_hides_chat() || net_browser_is_room_screen()) return false;
-	return wants_it || has_finished(net_get_my_id()) || was_asked();
+	return wants_it || has_finished(net_get_my_id());
 }
 
 bool net_race_may_start(void) {
@@ -79,12 +87,8 @@ static bool is_ahead(const net_standing_type* a, const net_standing_type* b) {
 }
 
 static const char* get_footer(void) {
-	if (start_level < 0 && was_asked()) return "PRESS AGAIN: NEW RACE FOR ALL";
 	if (net_is_playing_demo()) return "";
-	if (is_race_over()) {
-		if (net_config.mode == NET_MODE_HOST && !net_config.dedicated) return "PRESS A KEY FOR THE NEXT RACE";
-		return net_host_is_dedicated() ? "NEXT RACE SOON" : "THE HOST STARTS THE NEXT RACE";
-	}
+	if (is_race_over()) return net_host_is_dedicated() ? "NEXT RACE SOON" : start_level < 0 ? "PRESS A KEY: BACK TO THE LOBBY" : "";
 	return start_level < 0 ? "THE OTHERS ARE STILL RACING" : "";
 }
 
@@ -136,7 +140,7 @@ void net_race_draw_table(rect_type* drawn_rect) {
 	if (footer[0] != '\0') {
 		line.top += 15;
 		line.bottom += 15;
-		show_text_with_color(&line, halign_center, valign_top, footer, was_asked() ? color_12_brightred : color_14_brightyellow);
+		show_text_with_color(&line, halign_center, valign_top, footer, color_14_brightyellow);
 	}
 	*drawn_rect = box;
 }
