@@ -58,5 +58,5 @@ for package in $(for dll in "$out"/*.dll; do pacman -Qqo "$BIN/$(basename "$dll"
 	done
 done
 
-(cd release && /c/Windows/System32/tar.exe -a -cf "$name.zip" "$name")
+(cd release && /c/Windows/System32/tar.exe -a --options zip:compression-level=9 -cf "$name.zip" "$name")
 echo "release/$name.zip"
