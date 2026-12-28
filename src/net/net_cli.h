@@ -75,6 +75,7 @@ typedef struct net_config_type {
 	int is_public;      // -public: 0 = the room doesn't appear in any list
 	// Only the host's choices count:
 	net_game_mode_type game_mode; // -mode
+	int arena;            // -arena: which sample arena is used in deathmatch without -levelset. 1 = big, 2 = small
 	int teams;            // -teams: 1 = red against blue. Only in deathmatch
 	int allow_spectators; // -allowspec: 0 = nobody can watch
 	int max_spectators;   // -maxspec

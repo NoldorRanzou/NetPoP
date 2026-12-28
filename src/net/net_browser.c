@@ -205,6 +205,10 @@ static void list_key(int key) {
 	}
 }
 
+static bool new_room_has_arena(void) {
+	return new_mode >= NET_GAME_DEATHMATCH && net_game_uses_sample_arena();
+}
+
 static void handle_key(int key, char letter) {
 	switch (screen) {
 		case LIST:
@@ -213,6 +217,7 @@ static void handle_key(int key, char letter) {
 		case NEW_ROOM:
 			if (key == SDL_SCANCODE_UP) new_mode = MAX(new_mode - 1, NET_GAME_RACE);
 			else if (key == SDL_SCANCODE_DOWN) new_mode = MIN(new_mode + 1, NET_ROOM_MODE_TEAMS);
+			else if ((key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT) && new_room_has_arena()) net_config.arena = net_config.arena == 1 ? 2 : 1;
 			else if (key == SDL_SCANCODE_RETURN) create_room();
 			else if (key == SDL_SCANCODE_ESCAPE) show_list("");
 			break;
@@ -419,6 +424,10 @@ static void draw_new_room(void) {
 		draw_line(100, 220, y, halign_center, i == NET_ROOM_MODE_TEAMS ? "TEAM DEATHMATCH" : mode_names[i], i == new_mode ? color_15_brightwhite : color_7_lightgray);
 	}
 	draw_paragraph(125, 24, help[new_mode], color_11_brightcyan);
+	if (new_room_has_arena()) {
+		draw_line(8, 312, 156, halign_center, net_config.arena == 2 ? "< ARENA: SMALL, 2 TO 4 PLAYERS >" : "< ARENA: BIG, UP TO 8 PLAYERS >", color_15_brightwhite);
+		draw_line(8, 312, 168, halign_center, "LEFT, RIGHT: CHANGE THE ARENA", color_7_lightgray);
+	}
 	draw_line(8, 312, 190, halign_center, "ENTER: CREATE   ESC: BACK", color_14_brightyellow);
 }
 

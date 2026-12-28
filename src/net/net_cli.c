@@ -15,6 +15,7 @@ net_config_type net_config = {
 	.room_name = "NetPoP room",
 	.master = NET_DEFAULT_MASTER,
 	.min_players = 1,
+	.arena = 1,
 	.is_public = 1,
 	.allow_spectators = 1,
 	.max_spectators = 4,
@@ -52,8 +53,9 @@ static const struct {
 	{"-minplayers", &net_config.min_players,       1,   8},
 	{"-public",     &net_config.is_public,         0,   1},
 	{"-teams",      &net_config.teams,             0,   1},
+	{"-arena",      &net_config.arena,             1,   2},
 };
-#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 7)
+#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 8)
 #define MATCH_NUMBER_COUNT ((int)(sizeof(match_numbers) / sizeof(match_numbers[0])))
 
 // In the order of net_potions_type.

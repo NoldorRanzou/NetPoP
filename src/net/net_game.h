@@ -79,6 +79,8 @@ bool net_game_blocks_key(int key);
 // It must be opened after LEVELS.DAT: the last one opened takes precedence,
 // and any levels it lacks are taken from the original ones.
 dat_type* net_game_open_levelset(void);
+// Returns true if a deathmatch here would use one of the sample arenas.
+bool net_game_uses_sample_arena(void);
 
 // ---- Dedicated server ----
 

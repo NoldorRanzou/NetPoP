@@ -103,7 +103,8 @@ For whoever creates the room:
 -mode race|coop|deathmatch
 -teams 0|1                red against blue (deathmatch)
 -levelset <file>          other levels. The players get them from the host.
-                          levels\arena1.dat is the example arena, used in deathmatch
+-arena 1|2                arena of deathmatch without -levelset: 1 = big, up to 8 players,
+                          2 = small, for 2 to 4. They are levels\arena1.dat and arena2.dat
 -public 0|1               show the room in the lists (1)
 -allowspec 0|1            allow people to watch (1)
 -maxspec 0 to 4           how many (4)

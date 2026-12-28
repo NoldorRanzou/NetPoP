@@ -17,7 +17,6 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 #define FIRST_LEVEL_RESOURCE 2000
 #define LEVEL_RESOURCE_COUNT NET_LEVEL_COUNT
-#define DEFAULT_ARENA "levels/arena1.dat"
 
 static void fail(const char* message) {
 	fprintf(stderr, "NetPoP: %s\n", message);
@@ -188,14 +187,19 @@ static uint64_t pack_fixes(void) {
 	return bits;
 }
 
+static bool uses_default_arena = false;
+
+bool net_game_uses_sample_arena(void) {
+	return uses_default_arena || net_config.levelset_path[0] == '\0';
+}
+
 // Reads the levels again, because the default ones depend on the mode.
 static bool open_room(char* error, int error_size) {
-	static bool uses_default_arena = false;
 	if (uses_default_arena) net_config.levelset_path[0] = '\0';
 	uses_default_arena = false;
 	if (net_config.mode == NET_MODE_HOST && net_config.game_mode == NET_GAME_DEATHMATCH && net_config.levelset_path[0] == '\0') {
 		uses_default_arena = true;
-		snprintf(net_config.levelset_path, sizeof(net_config.levelset_path), "%s", locate_file(DEFAULT_ARENA));
+		snprintf(net_config.levelset_path, sizeof(net_config.levelset_path), "%s", locate_file(net_config.arena == 2 ? "levels/arena2.dat" : "levels/arena1.dat"));
 	}
 	dat_type* original = open_dat("LEVELS.DAT", 0);
 	dat_type* levelset = net_game_open_levelset();
