@@ -65,7 +65,7 @@ static void add_notice(const net_notice_type* notice) {
 			if (net_is_playing_demo()) {
 				snprintf(text, sizeof(text), "REPLAY OF %s", notice->text);
 				add_text(text, color, NO_SAMPLE);
-				snprintf(text, sizeof(text), "LEFT, RIGHT: PLAYER   F: FASTER   SPACE: STOP   ESC: EXIT");
+				snprintf(text, sizeof(text), "DOWN, UP: 10 SECONDS   SPACE: STOP   F, S: FASTER, SLOWER   LEFT, RIGHT: PLAYER   C: AUTOMATIC CAMERA   ESC: EXIT");
 				break;
 			}
 			snprintf(text, sizeof(text), "WELCOME TO %s", notice->text);

@@ -340,7 +340,7 @@ setting_type general_settings[] = {
 						"If disabled, you can still bring up the menu by pressing Backspace."},
 		{.id = SETTING_ENABLE_INFO_SCREEN, .style = SETTING_STYLE_TOGGLE, .linked = &enable_info_screen,
 				.text = "Display info screen on launch",
-				.explanation = "Display the SDLPoP information screen when the game starts."},
+				.explanation = "Display the NetPoP information screen when the game starts."},
 		{.id = SETTING_AUTOMATIC_UPDATES, .style = SETTING_STYLE_TOGGLE, .linked = &net_update_enabled, // NetPoP
 				.text = "Automatic updates",
 				.explanation = "When the game starts, look for a new version of NetPoP on GitHub, install it and open the game again."},
@@ -2439,8 +2439,11 @@ void calculate_exe_crc(void) {
 }
 #endif
 
+// NetPoP: in SDLPoP it was SDLPoP.cfg. The name netpop.cfg was already taken: net_cli.c.
+#define SETTINGS_FILE "settings.cfg"
+
 void save_ingame_settings(void) {
-	SDL_RWops* rw = SDL_RWFromFile(locate_save_file("SDLPoP.cfg"), "wb");
+	SDL_RWops* rw = SDL_RWFromFile(locate_save_file(SETTINGS_FILE), "wb");
 	if (rw != NULL) {
 		calculate_exe_crc();
 		SDL_RWwrite(rw, &exe_crc, sizeof(exe_crc), 1);
@@ -2454,21 +2457,21 @@ void save_ingame_settings(void) {
 }
 
 void load_ingame_settings(void) {
-	// We want the SDLPoP.cfg file (in-game menu settings) to override the SDLPoP.ini file,
+	// We want the settings.cfg file (in-game menu settings) to override the NetPoP.ini file,
 	// but ONLY if the .ini file wasn't modified since the last time the .cfg file was saved!
 	struct stat st_ini, st_cfg;
-	const char* cfg_filename = locate_file("SDLPoP.cfg");
-	const char* ini_filename = locate_file("SDLPoP.ini");
+	const char* cfg_filename = locate_file(SETTINGS_FILE);
+	const char* ini_filename = locate_file("NetPoP.ini");
 	if (stat( cfg_filename, &st_cfg ) == 0 && stat( ini_filename, &st_ini ) == 0) {
 		if (st_ini.st_mtime > st_cfg.st_mtime ) {
-			// SDLPoP.ini is newer than SDLPoP.cfg, so just go with the .ini configuration
+			// NetPoP.ini is newer than settings.cfg, so just go with the .ini configuration
 			return;
 		}
 	}
-	// If there is a SDLPoP.cfg file, let it override the settings
+	// If there is a settings.cfg file, let it override the settings
 	SDL_RWops* rw = SDL_RWFromFile(cfg_filename, "rb");
 	if (rw != NULL) {
-		// SDLPoP.cfg should be invalidated if the format of the settings changes. // NetPoP
+		// settings.cfg should be invalidated if the format of the settings changes. // NetPoP
 		calculate_exe_crc();
 		dword expected_crc = 0;
 		SDL_RWread(rw, &expected_crc, sizeof(expected_crc), 1);

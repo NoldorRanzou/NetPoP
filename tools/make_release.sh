@@ -20,7 +20,7 @@ make -C src -j4 >/dev/null
 
 rm -rf "$out" "$out.zip"
 mkdir -p "$out/licenses" "$out/mods" "$out/replays"
-cp NetPoP.exe NetPoP-Server.exe NetPoP-Master.exe SDLPoP.ini "$out/"
+cp NetPoP.exe NetPoP-Server.exe NetPoP-Master.exe NetPoP.ini "$out/"
 strip "$out"/*.exe
 cp -r data levels nukemnet "$out/"
 cp mods/mods.txt "$out/mods/"

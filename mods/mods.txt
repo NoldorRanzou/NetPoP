@@ -1,4 +1,4 @@
-Playing custom levelsets with SDLPoP
+Playing custom levelsets with NetPoP
 ====================================
 
 1. Place the folder with the mod's files inside this folder (the "mods/" directory).
@@ -9,12 +9,12 @@ Playing custom levelsets with SDLPoP
 
    mods/Prince4D/
 
-3. Open SDLPoP.ini and change the value of the 'levelset' option to the name of the mod.
+3. Open NetPoP.ini and change the value of the 'levelset' option to the name of the mod.
    For example: 
 
    levelset = Prince4D
 
-4. Save the changes to SDLPoP.ini, launch the game and play!
+4. Save the changes to NetPoP.ini, launch the game and play!
 
 
 

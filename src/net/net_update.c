@@ -129,7 +129,7 @@ static bool move_tree(const wchar_t* from, const wchar_t* to, const wchar_t* bac
 			ok = move_tree(source, target, backup != NULL ? saved : NULL);
 		} else {
 			// The player may have changed this one, and the options that it doesn't have use their default value.
-			if (backup != NULL && _wcsicmp(found.cFileName, L"SDLPoP.ini") == 0 && path_exists(target)) continue;
+			if (backup != NULL && _wcsicmp(found.cFileName, L"NetPoP.ini") == 0 && path_exists(target)) continue;
 			if (backup != NULL && path_exists(target)) ok = MoveFileExW(target, saved, 0);
 			ok = ok && MoveFileExW(source, target, MOVEFILE_REPLACE_EXISTING);
 		}

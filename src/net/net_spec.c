@@ -87,20 +87,21 @@ static void move_camera(void) {
 
 static void choose_target(void) {
 	net_state_type state;
-	if (net_config.dedicated) move_camera();
+	if (net_config.dedicated || net_demo_moves_camera()) move_camera();
 	if (camera_step != 0) {
 		camera_frames = MANUAL_CAMERA_FRAMES;
 		target = find_player(MAX(target, 0), camera_step, false);
 		lost_frames = 0;
 	}
 	camera_step = 0;
-	if (target < 0 && net_is_playing_demo() && is_player(net_get_demo_recorder())) target = net_get_demo_recorder();
+	if (target < 0 && net_is_playing_demo() && is_player(net_demo_get_followed())) target = net_demo_get_followed();
 	if (target < 0 || !is_player(target)) {
 		target = find_player(NET_MAX_PLAYERS - 1, 1, true);
 		if (target < 0) target = find_player(NET_MAX_PLAYERS - 1, 1, false);
 		lost_frames = 0;
 	}
 	if (target < 0) return;
+	net_demo_set_followed(target);
 	if (net_get_player(target, &state)) {
 		lost_frames = 0;
 	} else if (++lost_frames > LOST_FRAMES) {
@@ -333,7 +334,7 @@ bool net_spec_key(int key) {
 }
 
 bool net_spec_shows_label(void) {
-	return watching && !is_cutscene && !is_ending_sequence && start_level >= 0;
+	return watching && !net_demo_hides_label() && !is_cutscene && !is_ending_sequence && start_level >= 0;
 }
 
 void net_spec_draw_label(rect_type* drawn_rect) {

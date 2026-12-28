@@ -85,7 +85,28 @@ bool net_game_save_config(void) {
 	return get_config_path(path, sizeof(path)) && net_config_save(fopen(path, "w"));
 }
 
+// Version 0.9 still used the names of SDLPoP: keep the settings of the player.
+static void rename_old_files(void) {
+#ifdef _WIN32
+	static const struct { const wchar_t *old_name, *new_name; DWORD flags; } files[] = {
+		{L"SDLPoP.ini", L"NetPoP.ini", MOVEFILE_REPLACE_EXISTING}, // the new one has just arrived with the update
+		{L"SDLPoP.cfg", L"settings.cfg", 0},
+	};
+	wchar_t folder[MAX_PATH], old_path[MAX_PATH], new_path[MAX_PATH];
+	DWORD length = GetModuleFileNameW(NULL, folder, MAX_PATH);
+	if (length == 0 || length >= MAX_PATH - 20) return;
+	while (length > 0 && folder[length - 1] != L'\\') --length;
+	folder[length] = L'\0';
+	for (int i = 0; i < COUNT(files); ++i) {
+		swprintf(old_path, MAX_PATH, L"%ls%ls", folder, files[i].old_name);
+		swprintf(new_path, MAX_PATH, L"%ls%ls", folder, files[i].new_name);
+		MoveFileExW(old_path, new_path, files[i].flags); // usually there is nothing to rename
+	}
+#endif
+}
+
 void net_game_parse_options(int* argc, char** argv) {
+	rename_old_files();
 	char error[256];
 	char path[POP_MAX_PATH];
 	if (get_config_path(path, sizeof(path))) net_config_load(fopen(path, "r"));

@@ -1,4 +1,12 @@
-# SDLPoP
+# NetPoP
+
+Prince of Persia with online multiplayer, by Noldor Ranzou: race, co-op and deathmatch, with spectators, chat, dedicated servers, a list of rooms and replays.
+
+[doc/release_readme.txt](doc/release_readme.txt) explains how to play online, the keys and all the options. The online code is in `src/net`.
+
+NetPoP is based on SDLPoP. The rest of this file comes from it.
+
+## SDLPoP
 
 An open-source port of Prince of Persia, based on the disassembly of the DOS version, extended with new features.
 
@@ -145,7 +153,7 @@ See their contents for license information.
 * `validate "replays/replay.p1r"` -- Print out information about a replay file and quit. (See the Replays section.)
 * `mod "Mod Name"` -- Run with custom data files from the folder "mods/Mod Name/"
 * `debug` -- Enable debug cheats.
-* `--version`, `-v` -- Display SDLPoP version and quit.
+* `--version`, `-v` -- Display NetPoP version and quit.
 * `--help`, `-h`, `-?` -- Display help and quit. (Currently it only points to this Readme...)
 * `seed=number` -- Set initial random seed, for testing.
 * `--screenshot` -- Must be used with megahit and a level number. When the level starts, a screenshot is saved to the screenshots folder and the game quits.
@@ -188,13 +196,13 @@ The keyboard controls can be redefined in the pause menu.
 #### Gamepad equivalents
 
 * D-Pad: arrows
-* Joystick: left/right (for all-directional joystick movement, set joystick_only_horizontal to false in SDLPoP.ini)
+* Joystick: left/right (for all-directional joystick movement, set joystick_only_horizontal to false in NetPoP.ini)
 * A: down
 * Y: up
 * X or triggers: Shift
 * Start or Back: Display in-game menu.
 
-If SDLPoP does not work correctly with your gamepad, it might help if you download gamecontrollerdb.txt and configure SDLPoP to use it. See `SDLPoP.ini` for details.
+If SDLPoP does not work correctly with your gamepad, it might help if you download gamecontrollerdb.txt and configure SDLPoP to use it. See `NetPoP.ini` for details.
 
 Since version 1.23 SDLPoP now detects controllers plugged in while the game is already running. (hotplug)
 
@@ -213,7 +221,7 @@ Since version 1.23 SDLPoP now detects controllers plugged in while the game is a
     * Since version 1.18, SDLPoP automatically changes the input mode when there is input from either device. As a result, Ctrl+K and Ctrl+J are now redundant.
 * Ctrl+R: Return to intro.
 * Ctrl+S: Sound on/off.
-* Ctrl+V: Show version of SDLPoP.
+* Ctrl+V: Show version of NetPoP.
 * Ctrl+Q: Quit game.
 
 **The following don't exist in the original game:**
@@ -233,7 +241,8 @@ Since version 1.23 SDLPoP now detects controllers plugged in while the game is a
 **Replays don't exist in the original game.**
 
 * Ctrl+Tab (in game, or on title screen): Start or stop recording.
-* Tab (on title screen): View/cycle through the saved replays in the SDLPoP directory.
+* F3 (on title screen): List of replays, also the ones of online matches (.npd).
+* Tab (on title screen): View/cycle through the saved replays in the NetPoP directory.
 * F (while viewing a replay): Skip forward to the next room.
 * Shift+F (while viewing a replay): Skip forward to the next level.
 
@@ -297,7 +306,7 @@ Since version 1.18, SDLPoP can play music from the MIDISND*.DAT files and OGG fi
 #### Using custom music
 
 You can still copy OGG files to `data/music` or `mods/<modname>/music` to override music for the original game or a mod, respectively.
-To use the music in `data/music` for all mods as well, enable the `always_use_original_music` option in `SDLPoP.ini`.
+To use the music in `data/music` for all mods as well, enable the `always_use_original_music` option in `NetPoP.ini`.
 
 The possible file names can be found in `data/music/names.txt`.
 The file name has to be the part after the equals sign, followed by `.ogg`.
@@ -316,7 +325,7 @@ If you use this method, only the files different from the original V1.0 data are
 
 To choose which mod to play from the `mods/` folder, do one of the following:
 
-* Open SDLPoP.ini and change the 'levelset' option to the name of the mod's folder.
+* Open NetPoP.ini and change the 'levelset' option to the name of the mod's folder.
 * Use the command line option "mod", like so: `prince mod "Mod Name"`
 
 Hall-of-Fame and saved game files will also be placed in the mod's folder.
@@ -330,13 +339,13 @@ Especially if you're editing the level and don't want to copy LEVELS.DAT from on
 * Since 1.11, the data/font folder is no longer required.
 
 Since version 1.19, SDLPoP can recognize most changes made with CusPoP in a DOS mod's PRINCE.EXE.
-Since version 1.16, you can configure some options in SDLPoP.ini: starting time, level types, etc.
+Since version 1.16, you can configure some options in NetPoP.ini: starting time, level types, etc.
 In addition, since version 1.17, mods in the "mods/" folder can use a custom configuration file "mod.ini".
-Options in this file can override (most of) the gameplay-related options in SDLPoP.ini.
+Options in this file can override (most of) the gameplay-related options in NetPoP.ini.
 
 Beware, some mods (especially the harder ones) might rely on bugs that are fixed in SDLPoP.
 
-* You can choose whether gameplay quirks should be fixed or not in the file 'SDLPoP.ini':
+* You can choose whether gameplay quirks should be fixed or not in the file 'NetPoP.ini':
     - Set the option 'use_fixes_and_enhancements' to 'false' to get the exact behavior of the original game.
     - Alternatively, set the option 'use_fixes_and_enhancements' to 'true'. You can then also enable or disable
       individual fixes and enhancements, depending on your preference.
@@ -371,20 +380,20 @@ The [Apoplexy level editor](https://www.popot.org/level_editors.php?editor=apopl
 Starting from version 1.16, you can capture or view replays in SDLPoP.
 To start recording, press Ctrl+Tab on the title screen or while in game. To stop recording, press Ctrl+Tab again.
 Your replays get saved in the "replays/" directory as files with a .P1R extension.
-You can change the location where replays are kept using the setting 'replays_folder' in SDLPoP.ini.
+You can change the location where replays are kept using the setting 'replays_folder' in NetPoP.ini.
 
 If you want to start recording on a specific level, you can use the command `prince record <lvl_number>`,
 where <lvl_number> is the level on which you want to start.
 
 To view a replay, you can press Tab while on the title screen.
 To cycle to the next replay (in reverse creation order), press Tab again.
-You can also double-click on a replay file (and tell the OS that the file needs to be opened with the SDLPoP executable).
+You can also double-click on a replay file (and tell the OS that the file needs to be opened with the NetPoP executable).
 SDLPoP will then immediately play that replay. Dragging and dropping onto the executable also works.
 
 While viewing a replay, you can press F to skip forward to the next room, or Shift+F to skip to the next level.
 
-Your settings specified in SDLPoP.ini (including whether you are playing with bugfixes on or off) are remembered in the replay.
-It shouldn't matter how SDLPoP.ini is set up when you are viewing the replay later.
+Your settings specified in NetPoP.ini (including whether you are playing with bugfixes on or off) are remembered in the replay.
+It shouldn't matter how NetPoP.ini is set up when you are viewing the replay later.
 Note that any cheats you use do not get saved as part of the replay.
 
 To print out information about the replay from the command-line, you can use the 'validate' command-line parameter.

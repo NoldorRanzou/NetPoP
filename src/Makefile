@@ -1,4 +1,4 @@
-# Project: SDLPoP
+# Project: NetPoP (based on SDLPoP)
 
 CC = gcc
 RM = rm -f

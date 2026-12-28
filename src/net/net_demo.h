@@ -54,6 +54,12 @@ bool net_demo_key(int key);
 // Returns false on the title screen that comes before.
 bool net_demo_has_started(void);
 
+// The camera: the player that was being watched before going to another moment. At the start, whoever recorded it.
+void net_demo_set_followed(int id);
+int net_demo_get_followed(void);
+bool net_demo_moves_camera(void); // it goes from one player to another by itself
+bool net_demo_hides_label(void);
+
 // Waits while it is stopped. Returns true if it is time to go back to the list.
 bool net_demo_check(void);
 

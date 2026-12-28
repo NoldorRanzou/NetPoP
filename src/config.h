@@ -40,7 +40,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #define WINDOW_TITLE "NetPoP " NETPOP_VERSION
 
 #if ! (defined WIN32 || _WIN32 || WIN64 || _WIN64)
-#define POP_DIR_NAME "SDLPoP"
+#define POP_DIR_NAME "NetPoP"
 #define SHARE_PATH "/usr/share"
 #endif
 

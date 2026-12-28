@@ -43,7 +43,7 @@ void fix_sound_priorities(void);
 // seg000:0000
 void pop_main() {
 	if (check_param("--version") || check_param("-v")) {
-		printf ("SDLPoP v%s\n", SDLPOP_VERSION);
+		printf ("NetPoP v%s, based on SDLPoP v%s\n", NETPOP_VERSION, SDLPOP_VERSION); // NetPoP
 		exit(0);
 	}
 
@@ -678,7 +678,7 @@ int process_key() {
 		break;
 		case SDL_SCANCODE_V | WITH_CTRL: // Ctrl+V
 			//answer_text = "PRINCE OF PERSIA  V1.0";
-			snprintf(sprintf_temp, sizeof(sprintf_temp), "SDLPoP v%s\n", SDLPOP_VERSION);
+			snprintf(sprintf_temp, sizeof(sprintf_temp), "NetPoP v%s\n", NETPOP_VERSION); // NetPoP
 			answer_text = sprintf_temp;
 			need_show_text = 1;
 		break;
@@ -2455,10 +2455,10 @@ const char* splash_text_2 =
 		"\n"
 #ifdef USE_REPLAY
 		"To record replays, press Ctrl+Tab in-game.\n"
-		"To view replays, press Tab on the title screen.\n"
+		"To view replays, press F3 on the title screen.\n"
 		"\n"
 #endif
-		"Edit SDLPoP.ini to customize the game.\n"
+		"Edit NetPoP.ini to customize the game.\n"
 		"\n"
 		"For more information, read README.txt.\n"
 		"\n"

@@ -9,6 +9,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_demo.h"
 #include "net_game.h"
 
+#include <limits.h>
 #include <sys/stat.h>
 #ifdef _WIN32
 #include <direct.h>
@@ -17,7 +18,10 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 #define SHORTEST_DEMO_MS 5000 // shorter ones are deleted, for example if the match was started again at once
 #define KEY_DELAY_MS 200
-#define MAX_SPEED 8
+#define NORMAL_SPEED 2
+#define SEEK_MS 10000
+#define LONG_SEEK_MS 60000
+#define SETTLE_FRAMES 8 // after going to another moment, before it can be stopped: time to draw the room
 
 extern int audio_speed; // seg009.c
 
@@ -30,7 +34,14 @@ static char recording_path[POP_MAX_PATH];
 static Uint32 recording_since;
 static bool failed = false; // don't try again until the next match
 
-static int speed = 1;
+static const int speeds[] = {25, 50, 100, 200, 400, 800}; // per cent
+static int speed = NORMAL_SPEED; // which of them
+static bool seek_wanted = false;
+static int seek_time; // in milliseconds
+static int settle_frames = 0;
+static int followed = 0;
+static bool moves_camera = false;
+static bool hides_label = false;
 static bool is_stopped = false;
 static bool exit_wanted = false;
 static bool has_started = false;
@@ -231,8 +242,9 @@ bool net_demo_play(const char* path, char* error, int error_size) {
 	net_game_leave_room();
 	if (!net_play_demo(file, error, error_size)) return false;
 	net_config.mode = NET_MODE_CLIENT; // net_game_check_race() starts the match
-	exit_wanted = is_stopped = has_started = false;
-	speed = 1;
+	exit_wanted = is_stopped = has_started = seek_wanted = moves_camera = hides_label = false;
+	speed = NORMAL_SPEED;
+	followed = net_get_demo_recorder();
 	net_log("Playing %s", path);
 	return true;
 }
@@ -240,10 +252,34 @@ bool net_demo_play(const char* path, char* error, int error_size) {
 // ---- Watching ----
 
 static void set_speed(int new_speed) {
-	speed = new_speed;
-	net_set_demo_speed(is_stopped ? 0 : speed);
-	init_timer(BASE_FPS * speed);
-	audio_speed = speed;
+	speed = MAX(0, MIN(new_speed, COUNT(speeds) - 1));
+	net_set_demo_speed(is_stopped ? 0 : speeds[speed]);
+	init_timer(BASE_FPS * speeds[speed] / 100);
+	audio_speed = MAX(speeds[speed] / 100, 1);
+}
+
+static void seek(int milliseconds) {
+	uint32_t now, total;
+	net_get_demo_times(&now, &total);
+	if (!seek_wanted) seek_time = (int)now;
+	seek_time = MAX(seek_time + milliseconds, 0);
+	seek_wanted = true; // done in net_demo_check(), because now we are in the middle of a frame
+}
+
+void net_demo_set_followed(int id) {
+	followed = id;
+}
+
+int net_demo_get_followed(void) {
+	return followed;
+}
+
+bool net_demo_moves_camera(void) {
+	return net_is_playing_demo() && moves_camera;
+}
+
+bool net_demo_hides_label(void) {
+	return net_is_playing_demo() && hides_label;
 }
 
 bool net_demo_key(int key) {
@@ -263,10 +299,28 @@ bool net_demo_key(int key) {
 			set_speed(speed);
 			break;
 		case SDL_SCANCODE_F:
-			set_speed(speed >= MAX_SPEED ? 1 : speed * 2);
+			set_speed(speed + 1);
+			break;
+		case SDL_SCANCODE_S:
+			set_speed(speed - 1);
+			break;
+		case SDL_SCANCODE_DOWN:     seek(-SEEK_MS); break;
+		case SDL_SCANCODE_UP:       seek(SEEK_MS); break;
+		case SDL_SCANCODE_PAGEDOWN: seek(-LONG_SEEK_MS); break;
+		case SDL_SCANCODE_PAGEUP:   seek(LONG_SEEK_MS); break;
+		case SDL_SCANCODE_HOME:     seek(INT_MIN / 2); break;
+		case SDL_SCANCODE_C:
+			moves_camera = !moves_camera;
+			net_game_show_message("", moves_camera ? "AUTOMATIC CAMERA" : "CAMERA: LEFT, RIGHT");
+			break;
+		case SDL_SCANCODE_H:
+			hides_label = !hides_label;
 			break;
 		case SDL_SCANCODE_LEFT: // net_spec.c
 		case SDL_SCANCODE_RIGHT:
+			moves_camera = false;
+			last_key = 0;
+			return false;
 		case SDL_SCANCODE_S | WITH_CTRL:
 			last_key = 0;
 			return false;
@@ -276,14 +330,21 @@ bool net_demo_key(int key) {
 
 bool net_demo_check(void) {
 	if (!net_is_playing_demo()) return false;
-	while (is_stopped && !exit_wanted) {
+	if (settle_frames > 0) --settle_frames;
+	while (is_stopped && !exit_wanted && !seek_wanted && settle_frames == 0) {
 		idle();
 		net_demo_key(key_test_quit());
 		update_screen(); // the line at the top
 		delay_ticks(1);
 	}
+	if (seek_wanted && !exit_wanted) {
+		seek_wanted = false;
+		settle_frames = SETTLE_FRAMES;
+		net_seek_demo((uint32_t)seek_time);
+		return false; // net_game_check_race() starts the game again
+	}
 	if (!exit_wanted && !net_has_demo_ended()) return false;
-	set_speed(1);
+	set_speed(NORMAL_SPEED);
 	return true;
 }
 
@@ -295,6 +356,7 @@ void net_demo_get_label(char* text, int size) {
 	total /= 1000;
 	if (total > 0) snprintf(end, sizeof(end), " / %u:%02u", (unsigned)(total / 60), (unsigned)(total % 60));
 	if (is_stopped) snprintf(state, sizeof(state), "   STOPPED");
-	else if (speed > 1) snprintf(state, sizeof(state), "   %dX", speed);
+	else if (speed > NORMAL_SPEED) snprintf(state, sizeof(state), "   %dX", speeds[speed] / 100);
+	else if (speed < NORMAL_SPEED) snprintf(state, sizeof(state), "   1/%dX", 100 / speeds[speed]);
 	snprintf(text, size, "%u:%02u%s%s", (unsigned)(now / 60), (unsigned)(now % 60), end, state);
 }

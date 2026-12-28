@@ -253,8 +253,10 @@ bool net_is_recording(void);
 bool net_play_demo(FILE* file, char* error, int error_size);
 bool net_is_playing_demo(void);
 bool net_has_demo_ended(void);
-// How fast it goes: 0 = stopped, 1 = normal.
+// How fast it goes, per cent: 0 = stopped, 100 = normal.
 void net_set_demo_speed(int speed);
+// Goes to another moment, in milliseconds. net_take_race_start() returns true again: the game must start again there.
+void net_seek_demo(uint32_t time);
 // In milliseconds. The total is 0 if it is unknown.
 void net_get_demo_times(uint32_t* now, uint32_t* total);
 // The player who recorded it.

@@ -54,7 +54,7 @@ To turn it off: Esc while playing > Settings > General > Automatic updates. You 
 write "updates = off" in netpop.cfg, or start the game with -update 0.
 
 If you change the levels of the folder "levels", save them with another name:
-an update replaces the files that come with the game, except SDLPoP.ini.
+an update replaces the files that come with the game, except NetPoP.ini.
 Dedicated servers don't update by themselves: their window says if there is a new version.
 
 
@@ -107,9 +107,14 @@ On the title screen, F3 shows the list: ENTER plays the selected one, and DEL, p
 deletes it. You can also drop a file .npd on NetPoP.exe.
 
 While watching a replay of a room:
-Left, Right      see another player
-F                faster: 2, 4 or 8 times. After that, normal again
+Down, Up         go back or forward 10 seconds
+Page Down, Up    go back or forward 1 minute
+Home             go back to the start
 Space            stop and go on
+F, S             faster (up to 8 times) and slower (down to a quarter)
+Left, Right      see another player
+C                automatic camera: it goes to the player with more action
+H                hide or show the line with the name and the time
 Tab              score, in deathmatch
 Esc              back to the list
 

@@ -116,10 +116,12 @@ static uint16_t events_sent = 0; // only used by the client
 static net_snapshot_type pending_snapshot;
 static uint16_t snapshot_events; // how many of our events it includes
 static bool has_snapshot = false;
+static bool snapshot_first = false; // only in demos: the events in the queue are newer than the snapshot
 
 // The demo that is being recorded or played.
 #define DEMO_EMPTY_MS 1000
 #define DEMO_EMPTY_SPEED 8
+#define DEMO_LAST_MS 1500 // going forward stops this long before the end
 #define DEMO_MAX_BYTES (200L * 1024 * 1024) // for a match that nobody ends
 static struct {
 	FILE* file;
@@ -132,9 +134,12 @@ static struct {
 	FILE* file;
 	net_record_info_type info;
 	net_record_codec_type codec;
+	long first_message; // position in the file
 	uint32_t clock; // everything about the match uses it, so that it can go faster or stop
 	enet_uint32 last_time;
-	int speed;
+	int speed; // per cent
+	uint32_t rest; // hundredths of a millisecond
+	bool seeking;
 	uint32_t next_time; // when the next message arrives
 	uint8_t next[NET_RECORD_MAX_SIZE];
 	int next_size;
@@ -156,6 +161,7 @@ int net_get_max_players(void) {
 
 void net_log(const char* format, ...) {
 	va_list args;
+	if (demo.seeking) return; // it has already been told, or it will be
 	if (net_config.dedicated) {
 		char text[32] = "";
 		time_t now = time(NULL);
@@ -442,6 +448,7 @@ static void receive_state(buffer_type* b, int id) {
 
 static void begin_race(uint8_t number, const net_race_type* info) {
 	net_stop_recording();
+	snapshot_first = false;
 	memset(&race, 0, sizeof(race));
 	race.active = true;
 	race.just_started = true;
@@ -1146,20 +1153,64 @@ static bool is_demo_empty(void) {
 	return true;
 }
 
+static void play_until(uint32_t time) {
+	while (!demo.ended && demo.next_time <= time) {
+		buffer_type in = {0};
+		in.size = (size_t)demo.next_size <= sizeof(in.data) ? (size_t)demo.next_size : 0;
+		memcpy(in.data, demo.next, in.size);
+		demo.clock = demo.next_time;
+		client_receive(&in);
+		if (demo.seeking && has_snapshot && in.data[0] == PKT_SNAPSHOT) event_count = 0; // it includes the previous ones
+		read_next();
+	}
+	demo.clock = time;
+}
+
+static void restart_demo(void) {
+	fseek(demo.file, demo.first_message, SEEK_SET);
+	memset(&demo.codec, 0, sizeof(demo.codec));
+	demo.clock = 0;
+	demo.ended = false;
+	my_id = -1;
+	memset(players, 0, sizeof(players));
+	memset(&race, 0, sizeof(race));
+	memset(&host_levels, 0, sizeof(host_levels));
+	event_count = 0;
+	has_snapshot = false;
+	read_next();
+}
+
 static void update_demo(void) {
 	enet_uint32 now = enet_time_get();
 	enet_uint32 passed = now - demo.last_time;
 	demo.last_time = now;
 	if (passed > 250) passed = 250; // the game was busy, for example loading a level: don't miss anything
 	if (is_demo_empty()) passed *= DEMO_EMPTY_SPEED;
-	demo.clock += passed * (uint32_t)demo.speed;
-	while (!demo.ended && demo.next_time <= demo.clock) {
-		buffer_type in = {0};
-		in.size = (size_t)demo.next_size <= sizeof(in.data) ? (size_t)demo.next_size : 0;
-		memcpy(in.data, demo.next, in.size);
-		client_receive(&in);
-		read_next();
+	demo.rest += passed * (uint32_t)demo.speed;
+	play_until(demo.clock + demo.rest / 100);
+	demo.rest %= 100;
+}
+
+void net_seek_demo(uint32_t time) {
+	if (!demo.active) return;
+	uint32_t last = demo.info.duration > DEMO_LAST_MS ? demo.info.duration - DEMO_LAST_MS : 0;
+	if (time > last) time = demo.clock > last ? demo.clock : last; // don't skip the end
+	demo.seeking = true;
+	if (time < demo.clock) restart_demo();
+	play_until(time);
+	demo.seeking = false;
+	demo.last_time = enet_time_get();
+	notice_count = place_count = 0;
+	snapshot_first = has_snapshot;
+	// The game starts again, on the level where the players are now.
+	uint32_t newest = 0;
+	for (int id = 0; id < NET_MAX_SEATS; ++id) {
+		const player_type* p = &players[id];
+		if (!p->active || !p->has_state || p->state_time < newest || p->state.level < 1 || p->state.level > 14) continue;
+		newest = p->state_time;
+		race.info.level = p->state.level;
 	}
+	race.just_started = race.active;
 }
 
 static void close_demo(void) {
@@ -1176,7 +1227,13 @@ bool net_play_demo(FILE* file, char* error, int error_size) {
 		snprintf(error, error_size, "This replay was recorded with a different version of NetPoP.");
 	} else {
 		demo.active = true;
-		demo.speed = 1;
+		demo.speed = 100;
+		demo.first_message = ftell(file);
+		if (demo.info.duration == 0) { // the game was closed suddenly: look for the end
+			while (net_record_read(file, &demo.codec, &demo.info.duration, demo.next, &demo.next_size)) {}
+			fseek(file, demo.first_message, SEEK_SET);
+			memset(&demo.codec, 0, sizeof(demo.codec));
+		}
 		demo.last_time = enet_time_get();
 		read_next();
 		update_demo(); // the first messages: the room, the levels and the start of the match
@@ -1541,6 +1598,7 @@ void net_send_event(const net_event_type* event) {
 }
 
 bool net_take_event(int level, net_event_type* event) {
+	if (snapshot_first) return false;
 	bool found = false;
 	int kept = 0;
 	for (int i = 0; i < event_count; ++i) {
@@ -1572,6 +1630,7 @@ void net_send_snapshot(const net_snapshot_type* snapshot) {
 }
 
 bool net_take_snapshot(net_snapshot_type* snapshot) {
+	snapshot_first = false;
 	if (!has_snapshot) return false;
 	has_snapshot = false;
 	if (snapshot_events != events_sent && !demo.active) return false; // too old: the next one will do

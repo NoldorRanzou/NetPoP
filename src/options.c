@@ -455,7 +455,7 @@ static int global_ini_callback(const char *section, const char *name, const char
 	return 0;
 }
 
-// Callback for a mod-specific INI configuration (that may overrule SDLPoP.ini for SOME but not all options):
+// Callback for a mod-specific INI configuration (that may overrule NetPoP.ini for SOME but not all options):
 static int mod_ini_callback(const char *section, const char *name, const char *value) {
 	if (check_ini_section("Enhancements") || check_ini_section("CustomGameplay") ||
 		strncasecmp(section, "Level ", 6) == 0 ||
@@ -502,12 +502,12 @@ void set_options_to_default() {
 
 void load_global_options() {
 	set_options_to_default();
-	ini_load(locate_file("SDLPoP.ini"), global_ini_callback); // global configuration
+	ini_load(locate_file("NetPoP.ini"), global_ini_callback); // global configuration
 	load_dos_exe_modifications("."); // read PRINCE.EXE in the current working directory
 }
 
 void check_mod_param() {
-	// The 'mod' command line argument can override the levelset choice in SDLPoP.ini
+	// The 'mod' command line argument can override the levelset choice in NetPoP.ini
 	// usage: prince mod "Mod Name"
 	// TODO: maybe allow absolute paths, instead of only paths relative to the mods folder?
 	const char* mod_param = check_param("mod");
