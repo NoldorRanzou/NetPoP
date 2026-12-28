@@ -7,11 +7,14 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #include "net_cli.h"
 
-#define NET_PROTOCOL_VERSION 11 // must change when the messages do
-#define NET_MAX_PLAYERS 13 // seats in a room: 8 players, 4 spectators and the dedicated server
+#define NET_PROTOCOL_VERSION 12 // must change when the messages do
+#define NET_MAX_SEATS 13 // in a room: 8 players, 4 spectators and the dedicated server
+#define NET_VIEWER NET_MAX_SEATS // whoever is watching a demo, who was not in the room
+#define NET_MAX_PLAYERS (NET_MAX_SEATS + 1)
 #define NET_MAX_PLAYING 8
 #define NET_MAX_COOP_PLAYERS 4
 #define NET_ROOM_MODE_TEAMS 3 // in the room list, deathmatch with teams looks like one more mode
@@ -55,7 +58,7 @@ typedef struct net_state_type {
 	uint8_t tick; // changes in every game frame
 	bool has_guard; // this player simulates the guard of the room
 	net_guard_type guard;
-	bool has_view; // race: the tiles of the room, for the spectators
+	bool has_view; // race: the tiles of the room, for the spectators and the demos
 	uint8_t view_fg[NET_ROOM_TILES], view_bg[NET_ROOM_TILES];
 } net_state_type;
 
@@ -79,6 +82,7 @@ typedef struct net_race_type {
 	int minutes;   // remaining time, like SDLPoP's rem_min and rem_tick
 	int ticks;
 	net_match_type match; // only used in deathmatch
+	bool demos;    // the players may record this match. Chosen by the host
 } net_race_type;
 
 // Something to tell the player: who comes and goes, and the chat.
@@ -233,6 +237,28 @@ void net_send_level_finished(int level);
 
 // Returns true if there is a new result to show.
 bool net_take_place(net_place_type* place);
+
+// ---- Recorded matches (demos) ----
+
+// Returns true if there is a match and its host lets the players record it.
+bool net_allows_demos(void);
+
+// Starts recording the current match in this file, which must be empty. "level": where the local player is now.
+// It stops by itself when the match ends or another one starts. The file gets closed even if this returns false.
+bool net_start_recording(FILE* file, int level);
+void net_stop_recording(void);
+bool net_is_recording(void);
+
+// Enters the room of a demo to watch it. The file gets closed even if this returns false. Not while being in a room.
+bool net_play_demo(FILE* file, char* error, int error_size);
+bool net_is_playing_demo(void);
+bool net_has_demo_ended(void);
+// How fast it goes: 0 = stopped, 1 = normal.
+void net_set_demo_speed(int speed);
+// In milliseconds. The total is 0 if it is unknown.
+void net_get_demo_times(uint32_t* now, uint32_t* total);
+// The player who recorded it.
+int net_get_demo_recorder(void);
 
 // Short text with the current status, for the window title.
 const char* net_get_status(void);

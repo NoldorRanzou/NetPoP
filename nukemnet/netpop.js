@@ -96,6 +96,10 @@ module.exports = function () {
                     value: c => ['-allowspec', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},
                 maxspec: number(31, '-maxspec', 'Max Spectators', 0, 4, 1, 'How many people can watch at the same time. Default: 4'),
 
+                demos: {order: 32, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Record Matches', optional: true,
+                    description: 'The players may record the matches (demos) and watch them later with F3 on the title screen. Default: on',
+                    value: c => ['-demos', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},
+
                 ...(mode === 'deathmatch' ? matchParameters : {}),
 
                 // With "res", NukemNet sends the file to players who don't have it

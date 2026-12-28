@@ -93,9 +93,32 @@ The menu (Esc) stops the game for everybody in co-op, and only for you in the ot
 modes. In deathmatch, the others can't see you or hurt you meanwhile, and you come back
 to the same place. But if somebody has just hit you, leaving counts as a death.
 
-In a room there are no cheats, quicksaves, recordings or fast forward. The fixes of the
+In a room there are no cheats, quicksaves or fast forward. The fixes of the
 original game (Settings > Gameplay) are those of whoever has created the room, and the
 MODS settings are not used. Choose them before creating it: they are hidden in a room.
+
+
+REPLAYS (F3)
+------------
+The matches of a room are recorded by the game of each player, in the folder "replays".
+Press Ctrl + Tab while playing to stop recording, or to start again.
+If you join a match in progress, your replay starts at that moment.
+On the title screen, F3 shows the list: ENTER plays the selected one, and DEL, pressed twice,
+deletes it. You can also drop a file .npd on NetPoP.exe.
+
+While watching a replay of a room:
+Left, Right      see another player
+F                faster: 2, 4 or 8 times. After that, normal again
+Space            stop and go on
+Tab              score, in deathmatch
+Esc              back to the list
+
+Whoever creates the room decides if the matches can be recorded: with D when creating it
+(F2, then C), in Settings > General > Record online matches, or with -demos 0 or 1.
+A change counts from the next match. Dedicated servers don't record anything themselves.
+Replays from versions that can't play together with yours are shown in gray: they don't work.
+
+Playing alone, Ctrl + Tab starts and stops a replay of SDLPoP (.p1r). They are in the list too.
 
 
 OPTIONS
@@ -122,6 +145,7 @@ For whoever creates the room:
 -arena 1|2                arena of deathmatch without -levelset: 1 = big, up to 8 players,
                           2 = small, for 2 to 4. They are levels\arena1.dat and arena2.dat
 -public 0|1               show the room in the lists (1)
+-demos 0|1                the players may record the matches (1)
 -allowspec 0|1            allow people to watch (1)
 -maxspec 0 to 4           how many (4)
 
@@ -170,7 +194,7 @@ To save what the network does, start the game from a command window like this:
 Look at log.txt before sending it: it contains addresses of the room.
 
 Known limits: it has not been tested much over the Internet yet.
-There is no chat and no automatic opening of the router port.
+There is no automatic opening of the router port.
 
 
 CREDITS AND LICENSE

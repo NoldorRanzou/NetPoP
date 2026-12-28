@@ -28,7 +28,7 @@ void net_spec_after_tick(void);
 // Returns true if the key was for us, or if it must not do anything while watching.
 bool net_spec_key(int key);
 
-// Returns true if we are going to another level only to follow somebody (race): there is no cutscene and nothing to report.
+// Returns true if we are going to another level only to follow somebody (race, or any demo): there is no cutscene and nothing to report.
 bool net_spec_is_jumping(void);
 
 // Line at the top of the screen with the name of the player we are watching.

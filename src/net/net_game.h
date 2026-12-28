@@ -32,6 +32,9 @@ void net_game_new_game(int level);
 // Called once per frame while playing a level.
 void net_game_tick(void);
 
+// Plays a replay of SDLPoP (.p1r). Only returns if it isn't possible, always with false.
+bool net_game_play_replay(const char* path, char* error, int error_size);
+
 // Called when the characters are drawn: adds the other players who are in the same room.
 void net_game_draw_players(void);
 

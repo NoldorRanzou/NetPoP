@@ -636,7 +636,7 @@ const char* net_dm_get_team_name(int team) {
 
 bool net_dm_key(int key) {
 	static Uint32 last_time = 0;
-	if (key != SDL_SCANCODE_F7 || !net_has_teams()) return false;
+	if (key != SDL_SCANCODE_F7 || !net_has_teams() || net_is_playing_demo()) return false;
 	if (last_time != 0 && SDL_GetTicks() - last_time < TEAM_KEY_DELAY_MS) return true;
 	last_time = MAX(SDL_GetTicks(), 1);
 	int team = net_get_team(net_get_my_id()) == NET_TEAM_RED ? NET_TEAM_BLUE : NET_TEAM_RED;

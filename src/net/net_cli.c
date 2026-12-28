@@ -17,6 +17,7 @@ net_config_type net_config = {
 	.min_players = 1,
 	.arena = 1,
 	.updates = 1,
+	.demos = 1,
 	.is_public = 1,
 	.allow_spectators = 1,
 	.max_spectators = 4,
@@ -56,8 +57,9 @@ static const struct {
 	{"-teams",      &net_config.teams,             0,   1},
 	{"-arena",      &net_config.arena,             1,   2},
 	{"-update",     &net_config.updates,           0,   1},
+	{"-demos",      &net_config.demos,             0,   1},
 };
-#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 9)
+#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 10)
 #define MATCH_NUMBER_COUNT ((int)(sizeof(match_numbers) / sizeof(match_numbers[0])))
 
 // In the order of net_potions_type.
@@ -133,9 +135,8 @@ static bool parse_address(const char* text) {
 	return copy_text(net_config.address, sizeof(net_config.address), buffer);
 }
 
-void net_config_load(const char* path) {
+void net_config_load(FILE* file) {
 	char line[256], key[16], value[200];
-	FILE* file = fopen(path, "r");
 	if (file == NULL) return; // it is optional
 	while (fgets(line, sizeof(line), file) != NULL) {
 		if (sscanf(line, " %15[a-z] = %199[^\r\n]", key, value) != 2) continue; // comments and empty lines
@@ -143,21 +144,23 @@ void net_config_load(const char* path) {
 		while (length > 0 && value[length - 1] == ' ') value[--length] = '\0';
 		if (strcmp(key, "name") == 0) copy_name(net_config.player_name, sizeof(net_config.player_name), value);
 		if (strcmp(key, "updates") == 0) net_config.updates = strcmp(value, "off") != 0;
+		if (strcmp(key, "demos") == 0) net_config.demos = strcmp(value, "off") != 0;
 		if (strcmp(key, "team") == 0) parse_team(value);
 		if (strcmp(key, "master") == 0) copy_text(net_config.master, sizeof(net_config.master), value);
 	}
 	fclose(file);
 }
 
-bool net_config_save(const char* path) {
-	FILE* file = fopen(path, "w");
+bool net_config_save(FILE* file) {
 	if (file == NULL) return false;
 	fprintf(file, "# NetPoP settings\n");
 	fprintf(file, "# name: what the other players see\n");
 	fprintf(file, "# team: red, blue or auto, for deathmatch with teams\n");
 	fprintf(file, "# master: another server with the list of rooms, for example 203.0.113.5:27100, or off\n");
 	fprintf(file, "# updates: on or off. When the game starts, it looks for a new version and installs it\n");
+	fprintf(file, "# demos: on or off. In the rooms that you create, the players may record the matches\n");
 	fprintf(file, "updates = %s\n", net_config.updates ? "on" : "off");
+	fprintf(file, "demos = %s\n", net_config.demos ? "on" : "off");
 	fprintf(file, "name = %s\n", net_config.player_name);
 	fprintf(file, "team = %s\n", team_names[net_config.team]);
 	// The usual one is not saved: it may change in another version.
@@ -191,6 +194,14 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 		if (strcmp(option, "-spectate") == 0) {
 			net_config.spectate = true;
 			continue;
+		}
+
+		// A replay dropped on the program, or opened with it.
+		size_t length = strlen(option);
+		if (i == 1 && length > 4 && strcmp(&option[length - 4], ".npd") == 0) {
+			if (copy_text(net_config.demo_path, sizeof(net_config.demo_path), option)) continue;
+			snprintf(error, error_size, "The name of the replay is too long.");
+			return false;
 		}
 
 		if (strcmp(option, "-rooms") == 0) {
@@ -306,6 +317,10 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 	}
 	if (net_config.show_rooms && (want_host || want_connect)) {
 		snprintf(error, error_size, "-rooms can't be used with -host, -dedicated or -connect.");
+		return false;
+	}
+	if (net_config.demo_path[0] != '\0' && (want_host || want_connect || net_config.show_rooms)) {
+		snprintf(error, error_size, "A replay can't be opened with -host, -dedicated, -connect or -rooms.");
 		return false;
 	}
 	if (want_host) net_config.mode = NET_MODE_HOST;

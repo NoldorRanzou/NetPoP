@@ -6,6 +6,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net.h"
 #include "net_cli.h"
 #include "net_coop.h"
+#include "net_demo.h"
 #include "net_dm.h"
 #include "net_game.h"
 #include "net_spec.h"
@@ -81,13 +82,13 @@ static bool get_config_path(char* path, int size) {
 
 bool net_game_save_config(void) {
 	char path[POP_MAX_PATH];
-	return get_config_path(path, sizeof(path)) && net_config_save(path);
+	return get_config_path(path, sizeof(path)) && net_config_save(fopen(path, "w"));
 }
 
 void net_game_parse_options(int* argc, char** argv) {
 	char error[256];
 	char path[POP_MAX_PATH];
-	if (get_config_path(path, sizeof(path))) net_config_load(path);
+	if (get_config_path(path, sizeof(path))) net_config_load(fopen(path, "r"));
 	if (!net_cli_parse(argc, argv, error, sizeof(error))) fail(error);
 	if (net_config.dedicated) prepare_server();
 }
@@ -220,6 +221,8 @@ void net_game_start(void) {
 	char error[256];
 	if (!open_room(error, sizeof(error))) fail(error);
 	atexit(net_shutdown);
+	net_demo_start();
+	if (net_config.demo_path[0] != '\0' && !net_demo_play(net_config.demo_path, error, sizeof(error))) fail(error);
 	if (check_param("validate") == NULL) net_update_start();
 	// The server and the room list wait in the title.
 	if (net_config.dedicated || net_config.show_rooms) custom->skip_title = 0;
@@ -300,7 +303,8 @@ bool net_game_blocks_key(int key) {
 		case SDL_SCANCODE_TAB: // the title: play a recording
 			return start_level < 0;
 		case SDL_SCANCODE_TAB | WITH_CTRL:
-			break;
+			if (start_level >= 0 && !net_is_playing_demo()) net_demo_toggle();
+			return true;
 		default:
 			return false;
 	}
@@ -324,6 +328,7 @@ void net_game_update(void) {
 	}
 	bool changed = net_update();
 	update_options();
+	net_demo_update();
 	if (!changed || window_ == NULL) return;
 	char title[200];
 	snprintf(title, sizeof(title), "NetPoP - %s", net_get_status());
@@ -346,6 +351,34 @@ static void prepare_start(void) {
 		is_global_fading = 0;
 	}
 #endif
+}
+
+#ifdef USE_REPLAY
+extern byte replay_file_open; // replay.c
+extern int current_replay_number;
+byte open_replay_file(const char* filename);
+#endif
+
+bool net_game_play_replay(const char* path, char* error, int error_size) {
+#ifdef USE_REPLAY
+	if (!enable_replay) {
+		snprintf(error, error_size, "Replays are disabled in the settings of the game");
+		return false;
+	}
+	net_game_leave_room();
+	if (open_replay_file(path)) {
+		current_replay_number = -1; // Tab doesn't go to the next one
+		start_replay();
+	}
+	if (replaying) {
+		prepare_start();
+		start_game(); // doesn't return
+	}
+	if (replay_file_open) snprintf(error, error_size, "The replay could not be played");
+	else
+#endif
+	snprintf(error, error_size, "The replay could not be opened, or it comes from a different version");
+	return false;
 }
 
 static void start_race_here(void) {
@@ -402,6 +435,11 @@ static void manage_matches(void) {
 }
 
 void net_game_check_race(void) {
+	if (net_demo_check()) {
+		start_level = -1;
+		prepare_start();
+		start_game(); // doesn't return. The title shows the list of replays
+	}
 	if (net_config.dedicated) manage_matches();
 	if (net_dm_active() && net_dm_take_restart()) {
 		start_level = current_level;
@@ -426,7 +464,7 @@ void net_game_new_game(int level) {
 			rem_min = (short)(net_config.match.minutes > 0 ? net_config.match.minutes : -1);
 			rem_tick = 719;
 		}
-		net_race_type race = {.level = (uint8_t)level, .minutes = rem_min, .ticks = rem_tick, .match = net_config.match};
+		net_race_type race = {.level = (uint8_t)level, .minutes = rem_min, .ticks = rem_tick, .match = net_config.match, .demos = net_config.demos};
 		net_start_race(&race);
 	}
 	if (clock_pending) {
@@ -542,7 +580,7 @@ void net_game_tick(void) {
 	};
 	if (coop) {
 		net_coop_fill_state(&state);
-	} else if (net_has_spectators() && Kid.room >= 1 && Kid.room <= ROOMCOUNT) {
+	} else if ((net_has_spectators() || net_allows_demos()) && Kid.room >= 1 && Kid.room <= ROOMCOUNT) {
 		net_coop_fill_guard(&state);
 		state.has_view = true;
 		memcpy(state.view_fg, &level.fg[(Kid.room - 1) * NET_ROOM_TILES], NET_ROOM_TILES);
@@ -608,7 +646,7 @@ void net_game_wait_while_paused(void) {
 #define TUNIC_DARK 7
 
 // Light and dark tunic color of each player. The host wears the original one.
-static const SDL_Color tunic_colors[NET_MAX_PLAYERS][2] = {
+static const SDL_Color tunic_colors[NET_MAX_SEATS][2] = {
 	{{252, 252, 216, 255}, {216, 184, 160, 255}}, // white
 	{{236,  72,  72, 255}, {168,  40,  48, 255}}, // red
 	{{ 96, 144, 252, 255}, { 56,  92, 196, 255}}, // blue
@@ -626,7 +664,7 @@ static const SDL_Color tunic_colors[NET_MAX_PLAYERS][2] = {
 
 // Which of them a player wears now. The colors of the teams are in the place of their number.
 static int get_tunic(int id) {
-	return net_has_teams() ? net_get_team(id) : id;
+	return net_has_teams() ? net_get_team(id) : id < NET_MAX_SEATS ? id : 0;
 }
 
 static void set_tunic(SDL_Palette* palette, int tunic) {

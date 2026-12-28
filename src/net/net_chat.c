@@ -62,6 +62,12 @@ static void add_notice(const net_notice_type* notice) {
 	int color = color_14_brightyellow;
 	switch (notice->kind) {
 		case NET_NOTICE_WELCOME:
+			if (net_is_playing_demo()) {
+				snprintf(text, sizeof(text), "REPLAY OF %s", notice->text);
+				add_text(text, color, NO_SAMPLE);
+				snprintf(text, sizeof(text), "LEFT, RIGHT: PLAYER   F: FASTER   SPACE: STOP   ESC: EXIT");
+				break;
+			}
 			snprintf(text, sizeof(text), "WELCOME TO %s", notice->text);
 			add_text(text, color, NO_SAMPLE);
 			snprintf(text, sizeof(text), "T: CHAT%s", net_has_teams() ? "   Y: ONLY FOR YOUR TEAM   F7: CHANGE YOUR TEAM" : "");

@@ -7,6 +7,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_browser.h"
 #include "net_chat.h"
 #include "net_cli.h"
+#include "net_demo.h"
 #include "net_dm.h"
 #include "net_game.h"
 #include "net_lobby.h"
@@ -15,10 +16,15 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 extern char last_text_input; // seg009.c
 
 #define VISIBLE_ROOMS 11
+#define VISIBLE_REPLAYS 12
 #define IGNORE_KEYS_MS 700 // after closing: the key may still be held down, and any key starts the game
 #define REDRAW_MS 100
 
-static enum { CLOSED, LIST, NEW_ROOM, EDIT_NAME, EDIT_ADDRESS, JOINING, IN_ROOM } screen = CLOSED;
+static enum { CLOSED, LIST, NEW_ROOM, EDIT_NAME, EDIT_ADDRESS, JOINING, IN_ROOM, REPLAYS } screen = CLOSED;
+static int selected_replay = 0;
+static int first_replay = 0;
+static bool delete_asked = false;
+static bool return_to_replays = false; // a replay is playing: come back to the list after it
 static bool is_title = false;
 static uint32_t selected_id;
 static int selected = 0;
@@ -138,9 +144,58 @@ static void open_box(int new_box, int key, const char* text) {
 	opening_key = key;
 }
 
+static void select_replay(int index) {
+	selected_replay = MAX(0, MIN(index, net_demo_count() - 1));
+	first_replay = MIN(first_replay, selected_replay);
+	first_replay = MAX(first_replay, selected_replay - VISIBLE_REPLAYS + 1);
+}
+
+static void open_replays(void) {
+	net_lobby_close();
+	screen = REPLAYS;
+	message[0] = '\0';
+	delete_asked = false;
+	net_demo_read_list();
+	select_replay(selected_replay);
+}
+
+static void replay_key(int key) {
+	bool has_any = selected_replay < net_demo_count();
+	bool was_asked = delete_asked;
+	if (key != 0) {
+		message[0] = '\0';
+		delete_asked = false;
+	}
+	switch (key) {
+		case SDL_SCANCODE_UP:       select_replay(selected_replay - 1); break;
+		case SDL_SCANCODE_DOWN:     select_replay(selected_replay + 1); break;
+		case SDL_SCANCODE_PAGEUP:   select_replay(selected_replay - VISIBLE_REPLAYS); break;
+		case SDL_SCANCODE_PAGEDOWN: select_replay(selected_replay + VISIBLE_REPLAYS); break;
+		case SDL_SCANCODE_HOME:     select_replay(0); break;
+		case SDL_SCANCODE_END:      select_replay(net_demo_count() - 1); break;
+		case SDL_SCANCODE_RETURN:
+			if (!has_any) break;
+			return_to_replays = true;
+			if (!net_demo_play(net_demo_get(selected_replay)->path, message, sizeof(message))) return_to_replays = false;
+			break;
+		case SDL_SCANCODE_DELETE:
+			if (!has_any) break;
+			if (!was_asked) {
+				delete_asked = true;
+				snprintf(message, sizeof(message), "Press DEL again to delete this replay forever");
+				break;
+			}
+			if (net_demo_delete(selected_replay)) open_replays();
+			else snprintf(message, sizeof(message), "This replay could not be deleted");
+			break;
+		case SDL_SCANCODE_ESCAPE:
+		case SDL_SCANCODE_F3:       close_browser(); break;
+	}
+}
+
 // T: chat. Y: only for the team, or between spectators.
 static bool chat_key(int key) {
-	if ((key != SDL_SCANCODE_T && key != SDL_SCANCODE_Y) || net_config.dedicated || net_get_my_id() < 0 || is_control(key)) return false;
+	if ((key != SDL_SCANCODE_T && key != SDL_SCANCODE_Y) || net_config.dedicated || net_get_my_id() < 0 || net_is_playing_demo() || is_control(key)) return false;
 	open_box(key == SDL_SCANCODE_Y && (net_has_teams() || net_is_spectator(net_get_my_id())) ? TEAM_CHAT_BOX : CHAT_BOX, key, "");
 	return true;
 }
@@ -201,6 +256,7 @@ static void list_key(int key) {
 			if (!net_game_save_config()) snprintf(message, sizeof(message), "Could not save the team in netpop.cfg");
 			break;
 		case SDL_SCANCODE_A:        start_typing(EDIT_ADDRESS, ""); break;
+		case SDL_SCANCODE_F3:       open_replays(); break;
 		case SDL_SCANCODE_ESCAPE:
 		case SDL_SCANCODE_F2:       close_browser(); break;
 	}
@@ -219,12 +275,19 @@ static void handle_key(int key, char letter) {
 			if (key == SDL_SCANCODE_UP) new_mode = MAX(new_mode - 1, NET_GAME_RACE);
 			else if (key == SDL_SCANCODE_DOWN) new_mode = MIN(new_mode + 1, NET_ROOM_MODE_TEAMS);
 			else if ((key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT) && new_room_has_arena()) net_config.arena = net_config.arena == 1 ? 2 : 1;
+			else if (key == SDL_SCANCODE_D) {
+				net_demo_enabled = !net_demo_enabled;
+				net_demo_setting_changed();
+			}
 			else if (key == SDL_SCANCODE_RETURN) create_room();
 			else if (key == SDL_SCANCODE_ESCAPE) show_list("");
 			break;
 		case EDIT_NAME:
 		case EDIT_ADDRESS:
 			type_key(key, letter);
+			break;
+		case REPLAYS:
+			replay_key(key);
 			break;
 		case JOINING:
 			if (key == SDL_SCANCODE_ESCAPE) {
@@ -273,6 +336,14 @@ static void update(void) {
 void net_browser_title_started(void) {
 	is_title = true;
 	if (box == NAME_BOX) box = NO_BOX;
+	if (net_demo_has_started()) {
+		net_game_leave_room();
+		return_to_replays = true;
+	}
+	if (return_to_replays) {
+		return_to_replays = false;
+		open_replays();
+	}
 	if (net_config.show_rooms) {
 		net_config.show_rooms = false;
 		open_browser();
@@ -305,6 +376,10 @@ bool net_browser_key(int key) {
 	if (box == NO_BOX && net_get_my_id() < 0 && !net_is_connecting()) net_update_tick(); // not in a room
 	if (key == SDL_SCANCODE_F2) {
 		open_browser();
+		return true;
+	}
+	if (key == SDL_SCANCODE_F3 && !net_game_is_online()) {
+		open_replays();
 		return true;
 	}
 	return box != NO_BOX || chat_key(key) || net_dm_key(key);
@@ -340,7 +415,7 @@ static int get_title_height(void) {
 
 static void draw_title_line(void) {
 	draw_line(4, 316, 2, halign_center, "NetPoP " NETPOP_VERSION " - ONLINE VERSION BY " NETPOP_AUTHOR, color_14_brightyellow);
-	const char* text = net_game_is_online() ? net_get_status() : "F2: PLAY ONLINE";
+	const char* text = net_game_is_online() ? net_get_status() : "F2: PLAY ONLINE   F3: REPLAYS";
 	draw_line(4, 316, 13, halign_center, text, color_15_brightwhite);
 	if (net_has_teams() && !net_config.dedicated) {
 		int team = net_get_team(net_get_my_id());
@@ -404,7 +479,7 @@ static void draw_list(void) {
 		draw_line(8, 312, 157, halign_left, text, color_11_brightcyan);
 	}
 	draw_line(8, 312, 168, halign_left, master_texts[net_lobby_get_status()], color_8_darkgray);
-	draw_line(8, 312, 180, halign_left, "ENTER: PLAY   W: WATCH   C: CREATE ROOM", color_14_brightyellow);
+	draw_line(8, 312, 180, halign_left, "ENTER: PLAY   W: WATCH   C: CREATE   F3: REPLAYS", color_14_brightyellow);
 	draw_line(8, 312, 190, halign_left, "A: ADDRESS   N: YOUR NAME   R: REFRESH   ESC: BACK", color_14_brightyellow);
 }
 
@@ -433,12 +508,60 @@ static void draw_new_room(void) {
 		}
 		draw_line(100, 220, y, halign_center, i == NET_ROOM_MODE_TEAMS ? "TEAM DEATHMATCH" : mode_names[i], i == new_mode ? color_15_brightwhite : color_7_lightgray);
 	}
-	draw_paragraph(125, 24, help[new_mode], color_11_brightcyan);
+	draw_paragraph(122, 24, help[new_mode], color_11_brightcyan);
 	if (new_room_has_arena()) {
-		draw_line(8, 312, 156, halign_center, net_config.arena == 2 ? "< ARENA: SMALL, 2 TO 4 PLAYERS >" : "< ARENA: BIG, UP TO 8 PLAYERS >", color_15_brightwhite);
-		draw_line(8, 312, 168, halign_center, "LEFT, RIGHT: CHANGE THE ARENA", color_7_lightgray);
+		draw_line(8, 312, 144, halign_center, net_config.arena == 2 ? "< ARENA: SMALL, 2 TO 4 PLAYERS >" : "< ARENA: BIG, UP TO 8 PLAYERS >", color_15_brightwhite);
+		draw_line(8, 312, 155, halign_center, "LEFT, RIGHT: CHANGE THE ARENA", color_7_lightgray);
 	}
+	draw_line(8, 312, 171, halign_center, net_demo_enabled ? "D: THE PLAYERS MAY RECORD THE MATCHES: YES" : "D: THE PLAYERS MAY RECORD THE MATCHES: NO", color_15_brightwhite);
 	draw_line(8, 312, 190, halign_center, "ENTER: CREATE   ESC: BACK", color_14_brightyellow);
+}
+
+static void draw_replays(void) {
+	char text[160];
+	draw_line(8, 200, 6, halign_left, "REPLAYS", color_14_brightyellow);
+	draw_line(8, 110, 20, halign_left, "DATE", color_8_darkgray);
+	draw_line(112, 188, 20, halign_left, "MODE", color_8_darkgray);
+	draw_line(190, 272, 20, halign_left, "RECORDED BY", color_8_darkgray);
+	draw_line(272, 312, 20, halign_right, "TIME", color_8_darkgray);
+	int count = net_demo_count();
+	for (int i = first_replay; i < count && i < first_replay + VISIBLE_REPLAYS; ++i) {
+		const net_demo_file_type* file = net_demo_get(i);
+		int y = 32 + (i - first_replay) * 10;
+		bool can_play = !file->is_demo || file->info.version == NET_PROTOCOL_VERSION;
+		int color = !can_play ? color_8_darkgray : i == selected_replay ? color_15_brightwhite : color_7_lightgray;
+		if (i == selected_replay) {
+			rect_type bar = {(short)(y - 1), 4, (short)(y + 9), 316};
+			draw_rect_with_alpha(&bar, color_1_blue, 255);
+		}
+		const struct tm* local = localtime(&file->date);
+		text[0] = '\0';
+		if (local != NULL) strftime(text, sizeof(text), "%Y-%m-%d %H:%M", local);
+		draw_line(8, 110, y, halign_left, text, color);
+		draw_line(112, 188, y, halign_left, !file->is_demo ? "ALONE" : file->info.mode <= NET_ROOM_MODE_TEAMS ? mode_names[file->info.mode] : "?", color);
+		if (!file->is_demo) continue;
+		draw_line(190, 272, y, halign_left, file->info.player, color);
+		int seconds = (int)(file->info.duration / 1000);
+		if (seconds > 0) snprintf(text, sizeof(text), "%d:%02d", seconds / 60, seconds % 60);
+		else snprintf(text, sizeof(text), "?");
+		draw_line(272, 312, y, halign_right, text, color);
+	}
+	if (count == 0) draw_paragraph(70, 40, "There are no replays yet. The matches in a room are recorded if its creator allows it. Playing alone: Ctrl+Tab to start and to stop.", color_7_lightgray);
+	if (message[0] != '\0') {
+		draw_paragraph(156, 20, message, color_12_brightred);
+	} else if (selected_replay < count) {
+		const net_demo_file_type* file = net_demo_get(selected_replay);
+		const char* name = file->path;
+		for (const char* c = name; *c != '\0'; ++c) {
+			if (*c == '/' || *c == '\\') name = c + 1;
+		}
+		if (file->is_demo && file->info.version != NET_PROTOCOL_VERSION) snprintf(text, sizeof(text), "This replay was recorded with a different version of NetPoP");
+		else if (file->is_demo) snprintf(text, sizeof(text), "%s", file->info.room);
+		else snprintf(text, sizeof(text), "One player, recorded with Ctrl+Tab");
+		draw_line(8, 312, 156, halign_left, text, color_11_brightcyan);
+		draw_line(8, 312, 167, halign_left, name, color_8_darkgray);
+	}
+	draw_line(8, 312, 190, halign_center, "ENTER: PLAY   DEL: DELETE   ESC: BACK", color_14_brightyellow);
 }
 
 static void draw_room_screen(void) {
@@ -460,7 +583,7 @@ static void draw_room_screen(void) {
 bool net_browser_game_key(int key) {
 	if (box != NO_BOX || is_paused || is_cutscene || is_ending_sequence) return false;
 	if (chat_key(key)) return true;
-	if (key != SDL_SCANCODE_F4 || net_config.dedicated || net_get_my_id() < 0) return false;
+	if (key != SDL_SCANCODE_F4 || net_config.dedicated || net_get_my_id() < 0 || net_is_playing_demo()) return false;
 	open_box(NAME_BOX, key, net_config.player_name);
 	return true;
 }
@@ -567,5 +690,6 @@ void net_browser_draw(rect_type* drawn_rect) {
 			draw_line(8, 312, 190, halign_center, "ESC: CANCEL", color_14_brightyellow);
 			break;
 		case IN_ROOM:      draw_room_screen(); break;
+		case REPLAYS:      draw_replays(); break;
 	}
 }

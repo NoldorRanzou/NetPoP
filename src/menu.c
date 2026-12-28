@@ -22,6 +22,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "net/net_game.h"
 #include "net/net_dm.h"
 #include "net/net_update.h"
+#include "net/net_demo.h"
 
 #ifdef USE_MENU
 
@@ -150,6 +151,7 @@ enum setting_ids {
 	SETTING_SHOW_MENU_ON_PAUSE,
 	SETTING_ENABLE_INFO_SCREEN,
 	SETTING_AUTOMATIC_UPDATES, // NetPoP
+	SETTING_ALLOW_DEMOS, // NetPoP
 	SETTING_ENABLE_SOUND,
 	SETTING_ENABLE_MUSIC,
 	SETTING_ENABLE_CONTROLLER_RUMBLE,
@@ -342,6 +344,9 @@ setting_type general_settings[] = {
 		{.id = SETTING_AUTOMATIC_UPDATES, .style = SETTING_STYLE_TOGGLE, .linked = &net_update_enabled, // NetPoP
 				.text = "Automatic updates",
 				.explanation = "When the game starts, look for a new version of NetPoP on GitHub, install it and open the game again."},
+		{.id = SETTING_ALLOW_DEMOS, .style = SETTING_STYLE_TOGGLE, .linked = &net_demo_enabled, // NetPoP
+				.text = "Record online matches",
+				.explanation = "In the rooms that you create, the players may record the matches (F3 on the title screen: replays). It counts from the next match."},
 		{.id = SETTING_ENABLE_SOUND, .style = SETTING_STYLE_TOGGLE, .linked = &is_sound_on,
 				.text = "Enable sound",
 				.explanation = "Turn sound on or off."},
@@ -2491,6 +2496,7 @@ void menu_was_closed(void) {
 	if (were_settings_changed) {
 		save_ingame_settings();
 		net_update_setting_changed(); // NetPoP
+		net_demo_setting_changed(); // NetPoP
 		were_settings_changed = false;
 	}
 	// In fullscreen mode, hide the mouse cursor (because it is only needed in the menu).

@@ -167,7 +167,7 @@ enum chtabs {
 	id_chtab_7_environmentwall = 7,
 	id_chtab_8_princessroom = 8,
 	id_chtab_9_princessbed = 9,
-	id_chtab_10_net_players = 10, // NetPoP: one recolored copy of the Kid for each of the 13 seats in a room (NET_MAX_PLAYERS)
+	id_chtab_10_net_players = 10, // NetPoP: one recolored copy of the Kid for each of the 13 seats in a room (NET_MAX_SEATS)
 	CHTAB_COUNT = 23
 };
 

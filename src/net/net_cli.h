@@ -7,6 +7,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 
 #define NET_DEFAULT_PORT 27015
 #define NET_DEFAULT_MASTER "bdbros.ddns.net" // the list of rooms. Its port is NET_MASTER_PORT
@@ -70,13 +71,15 @@ typedef struct net_config_type {
 	int audio;           // -audio 1
 	int min_players;     // -minplayers: a match starts when there are this many
 	bool show_rooms;    // -rooms: opens the room list at the start
+	int updates;        // -update: 1 = look for new versions at the start and install them
+	bool started_online; // -host or -connect was used
+	char demo_path[256]; // a replay (.npd) to play at the start
 	bool from_nukemnet; // -nukemnet: only for the room list
 	char master[NET_HOSTNAME_SIZE]; // -master <address>[:<port>] or "off"
 	int is_public;      // -public: 0 = the room doesn't appear in any list
 	// Only the host's choices count:
 	net_game_mode_type game_mode; // -mode
-	int updates;          // -update: 1 = look for new versions at the start and install them
-	bool started_online;  // -host or -connect was used
+	int demos;            // -demos: 1 = the players may record the matches
 	int arena;            // -arena: which sample arena is used in deathmatch without -levelset. 1 = big, 2 = small
 	int teams;            // -teams: 1 = red against blue. Only in deathmatch
 	int allow_spectators; // -allowspec: 0 = nobody can watch
@@ -90,8 +93,9 @@ extern net_config_type net_config;
 bool net_match_is_valid(const net_match_type* match);
 
 // netpop.cfg: the player's name and team, and the address of the master server. The options of the command line win.
-void net_config_load(const char* path);
-bool net_config_save(const char* path);
+// Both close the file. It can be NULL.
+void net_config_load(FILE* file);
+bool net_config_save(FILE* file);
 
 // Reads NetPoP's options and REMOVES them from argv, so SDLPoP doesn't mistake them for its own
 // (for example, SDLPoP treats any option that starts with "-h" as "-help").

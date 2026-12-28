@@ -5,6 +5,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "../common.h"
 #include "net_cli.h"
 #include "net_coop.h"
+#include "net_demo.h"
 #include "net_dm.h"
 #include "net_game.h"
 #include "net_spec.h"
@@ -33,7 +34,7 @@ bool net_spec_active(void) {
 }
 
 bool net_spec_is_jumping(void) {
-	return jumping;
+	return jumping || net_is_playing_demo();
 }
 
 static bool can_watch(void) {
@@ -93,6 +94,7 @@ static void choose_target(void) {
 		lost_frames = 0;
 	}
 	camera_step = 0;
+	if (target < 0 && net_is_playing_demo() && is_player(net_get_demo_recorder())) target = net_get_demo_recorder();
 	if (target < 0 || !is_player(target)) {
 		target = find_player(NET_MAX_PLAYERS - 1, 1, true);
 		if (target < 0) target = find_player(NET_MAX_PLAYERS - 1, 1, false);
@@ -303,8 +305,9 @@ void net_spec_after_tick(void) {
 
 bool net_spec_key(int key) {
 	static Uint32 last_times[2] = {0, 0}; // F8 and arrows
+	if (net_demo_key(key)) return true; // also during the cutscenes
 	if (is_paused || is_cutscene || is_ending_sequence || start_level < 0 || !can_watch()) return false;
-	if (key == SDL_SCANCODE_F8 || (watching && (key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT))) {
+	if ((key == SDL_SCANCODE_F8 && !net_is_playing_demo()) || (watching && (key == SDL_SCANCODE_LEFT || key == SDL_SCANCODE_RIGHT))) {
 		Uint32* last_time = &last_times[key == SDL_SCANCODE_F8 ? 0 : 1];
 		if (SDL_GetTicks() - *last_time < KEY_DELAY_MS) return true;
 		*last_time = SDL_GetTicks();
@@ -314,6 +317,7 @@ bool net_spec_key(int key) {
 		return true;
 	}
 	if (!watching) return false;
+	if (net_is_playing_demo()) return true;
 	switch (key) {
 		case SDL_SCANCODE_ESCAPE:
 		case SDL_SCANCODE_ESCAPE | WITH_SHIFT:
@@ -334,8 +338,13 @@ bool net_spec_shows_label(void) {
 
 void net_spec_draw_label(rect_type* drawn_rect) {
 	char name[17];
-	char text[64];
-	if (target >= 0) {
+	char text[96];
+	if (net_is_playing_demo()) {
+		char label[48];
+		net_demo_get_label(label, sizeof(label));
+		net_game_copy_name(name, sizeof(name), target >= 0 ? net_game_get_name(target) : "NOBODY");
+		snprintf(text, sizeof(text), "< %s >   %s", name, label);
+	} else if (target >= 0) {
 		net_game_copy_name(name, sizeof(name), net_game_get_name(target));
 		snprintf(text, sizeof(text), net_config.dedicated ? "WATCHING %s" : "< WATCHING %s >   F8: PLAY", name);
 	} else {

@@ -10,6 +10,7 @@ the host answers WELCOME, or disconnects it with one of the REASON_* codes.
 #include "net.h"
 #include "net_cli.h"
 #include "net_lobby.h"
+#include "net_record.h"
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -27,7 +28,7 @@ enum {
 	PKT_PLAYER_LEFT,   // host -> clients: number, connection lost
 	PKT_STATE,         // client -> host: position. Unreliable channel
 	PKT_PLAYER_STATE,  // host -> clients: number, position. Unreliable channel
-	PKT_RACE_START,    // host -> clients: race number, level, remaining time
+	PKT_RACE_START,    // host -> clients: race number, level, remaining time, demos, rules
 	PKT_LEVEL_DONE,    // client -> host: race number, level
 	PKT_PLACE,         // host -> clients: player, level, place
 	PKT_EVENT,         // both ways: player, race number, level, type, data
@@ -116,6 +117,37 @@ static net_snapshot_type pending_snapshot;
 static uint16_t snapshot_events; // how many of our events it includes
 static bool has_snapshot = false;
 
+// The demo that is being recorded or played.
+#define DEMO_EMPTY_MS 1000
+#define DEMO_EMPTY_SPEED 8
+#define DEMO_MAX_BYTES (200L * 1024 * 1024) // for a match that nobody ends
+static struct {
+	FILE* file;
+	bool starting; // everything written now goes before the first moment
+	enet_uint32 start_time;
+	net_record_codec_type codec;
+} recording;
+static struct {
+	bool active, ended;
+	FILE* file;
+	net_record_info_type info;
+	net_record_codec_type codec;
+	uint32_t clock; // everything about the match uses it, so that it can go faster or stop
+	enet_uint32 last_time;
+	int speed;
+	uint32_t next_time; // when the next message arrives
+	uint8_t next[NET_RECORD_MAX_SIZE];
+	int next_size;
+} demo;
+
+static bool is_open(void) {
+	return host != NULL || demo.active;
+}
+
+static enet_uint32 get_match_time(void) {
+	return demo.active ? demo.clock : enet_time_get();
+}
+
 int net_get_max_players(void) {
 	return game_mode == NET_GAME_COOP ? NET_MAX_COOP_PLAYERS : NET_MAX_PLAYING;
 }
@@ -166,6 +198,11 @@ int net_count_spectators(void) {
 }
 
 static void show_room_status(void) {
+	if (demo.active) {
+		snprintf(status, sizeof(status), "Replay of %s", room_name);
+		status_changed = true;
+		return;
+	}
 	int spectators = net_count_spectators();
 	char watching[24] = "";
 	if (spectators > 0) snprintf(watching, sizeof(watching), " + %d watching", spectators);
@@ -273,8 +310,10 @@ static void get_text(buffer_type* b, char* dst, size_t dst_size) {
 	dst[length] = '\0';
 }
 
+static void record(const buffer_type* b); // in the demo that is being recorded, if any
+
 static void send_on_channel(ENetPeer* peer, const buffer_type* b, int channel) {
-	if (b->error) return;
+	if (b->error || peer == NULL) return; // there is nobody else in a demo
 	ENetPacket* packet = enet_packet_create(b->data, b->size, channel == CHANNEL_RELIABLE ? ENET_PACKET_FLAG_RELIABLE : 0);
 	if (packet == NULL) return;
 	if (enet_peer_send(peer, (enet_uint8)channel, packet) < 0) enet_packet_destroy(packet);
@@ -284,7 +323,10 @@ static void send_to(ENetPeer* peer, const buffer_type* b) {
 	send_on_channel(peer, b, CHANNEL_RELIABLE);
 }
 
+// Only used by the host. Whoever watches a demo gets everything that the players get.
 static void send_to_others_on_channel(const buffer_type* b, int except_id, int channel) {
+	if (host == NULL) return;
+	record(b);
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
 		if (i != except_id && players[i].active && players[i].peer != NULL) send_on_channel(players[i].peer, b, channel);
 	}
@@ -390,7 +432,7 @@ static void receive_state(buffer_type* b, int id) {
 	}
 	players[id].state = s;
 	players[id].has_state = true;
-	players[id].state_time = enet_time_get();
+	players[id].state_time = get_match_time();
 }
 
 // ---- Race ----
@@ -399,12 +441,13 @@ static void receive_state(buffer_type* b, int id) {
 #define TICKS_PER_SECOND 12
 
 static void begin_race(uint8_t number, const net_race_type* info) {
+	net_stop_recording();
 	memset(&race, 0, sizeof(race));
 	race.active = true;
 	race.just_started = true;
 	race.number = number;
 	race.info = *info;
-	race.start_time = enet_time_get();
+	race.start_time = get_match_time();
 	place_count = 0;
 	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
 		players[i].finished_levels = 0;
@@ -416,7 +459,7 @@ static void begin_race(uint8_t number, const net_race_type* info) {
 	event_count = 0;
 	events_sent = 0;
 	has_snapshot = false;
-	net_log("%s %d starts on level %d", game_mode == NET_GAME_RACE ? "Race" : game_mode == NET_GAME_COOP ? "Co-op game" : "Match", number, info->level);
+	net_log("%s %d starts on level %d (demos: %s)", game_mode == NET_GAME_RACE ? "Race" : game_mode == NET_GAME_COOP ? "Co-op game" : "Match", number, info->level, info->demos ? "allowed" : "not allowed");
 }
 
 static void put_race(buffer_type* b) {
@@ -427,6 +470,7 @@ static void put_race(buffer_type* b) {
 	put_u8(b, now.level);
 	put_u32(b, (uint32_t)now.minutes);
 	put_u32(b, (uint32_t)now.ticks);
+	put_u8(b, now.demos);
 	const net_match_type* m = &now.match;
 	const int rules[] = {m->kills, m->minutes, m->potion_time, m->potions, m->health, m->respawn, m->shield, m->suicide, m->unarmed};
 	for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); ++i) put_u16(b, (uint16_t)rules[i]);
@@ -610,6 +654,7 @@ static void host_chat(int from, bool to_team, const char* text) {
 	put_text(&out, text);
 	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
 		if (!players[id].active || !can_read_chat(from, id, to_team)) continue;
+		if (id == 0) record(&out);
 		if (id == 0) add_notice(to_team ? NET_NOTICE_TEAM_CHAT : NET_NOTICE_CHAT, from, text);
 		else send_to(players[id].peer, &out);
 	}
@@ -626,6 +671,30 @@ static void host_refuse(ENetPeer* peer, int reason, const char* text) {
 	get_peer_address(peer, address, sizeof(address));
 	net_log("Refused %s: %s", address, text);
 	enet_peer_disconnect(peer, (enet_uint32)reason);
+}
+
+static void put_welcome(buffer_type* b, int id) {
+	put_u8(b, PKT_WELCOME);
+	put_u8(b, (uint8_t)id);
+	put_u8(b, (uint8_t)game_mode);
+	put_u8(b, (uint8_t)max_spectators);
+	put_u8(b, (uint8_t)server_kind);
+	put_u8(b, has_teams);
+	put_options(b, room_options);
+	put_text(b, room_name);
+	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
+		if (!players[i].active) continue;
+		put_u8(b, (uint8_t)i);
+		put_u8(b, players[i].spectator);
+		put_u8(b, players[i].team);
+		put_text(b, players[i].name);
+	}
+}
+
+static void put_level(buffer_type* b, int number, const net_levels_type* levels) {
+	put_u8(b, PKT_LEVEL);
+	put_u8(b, (uint8_t)number);
+	for (int i = 0; i < levels->sizes[number]; ++i) put_u8(b, levels->data[number][i]);
 }
 
 static void host_receive(ENetPeer* peer, buffer_type* in) {
@@ -716,8 +785,8 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	if (spectator && !has_room_for(true)) { host_refuse(peer, REASON_NO_SPECTATORS, "there is no room for spectators"); return; }
 	if (!spectator && !has_room_for(false)) spectator = true; // maybe there is still room to watch
 	int id = 0;
-	while (id < NET_MAX_PLAYERS && players[id].active) ++id;
-	if (id == NET_MAX_PLAYERS || !has_room_for(spectator)) { host_refuse(peer, REASON_FULL, "the room is full"); return; }
+	while (id < NET_MAX_SEATS && players[id].active) ++id;
+	if (id == NET_MAX_SEATS || !has_room_for(spectator)) { host_refuse(peer, REASON_FULL, "the room is full"); return; }
 
 	players[id].active = true;
 	players[id].spectator = spectator;
@@ -726,21 +795,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 	host_init_team(id, team);
 
 	buffer_type out = {0};
-	put_u8(&out, PKT_WELCOME);
-	put_u8(&out, (uint8_t)id);
-	put_u8(&out, (uint8_t)game_mode);
-	put_u8(&out, (uint8_t)max_spectators);
-	put_u8(&out, (uint8_t)server_kind);
-	put_u8(&out, has_teams);
-	put_options(&out, room_options);
-	put_text(&out, room_name);
-	for (int i = 0; i < NET_MAX_PLAYERS; ++i) {
-		if (!players[i].active) continue;
-		put_u8(&out, (uint8_t)i);
-		put_u8(&out, players[i].spectator);
-		put_u8(&out, players[i].team);
-		put_text(&out, players[i].name);
-	}
+	put_welcome(&out, id);
 	send_to(peer, &out);
 
 	out = (buffer_type){0};
@@ -756,9 +811,7 @@ static void host_receive(ENetPeer* peer, buffer_type* in) {
 		for (int i = 0; i < NET_LEVEL_COUNT; ++i) {
 			if (my_levels->sizes[i] == 0) continue;
 			out = (buffer_type){0};
-			put_u8(&out, PKT_LEVEL);
-			put_u8(&out, (uint8_t)i);
-			for (int j = 0; j < my_levels->sizes[i]; ++j) put_u8(&out, my_levels->data[i][j]);
+			put_level(&out, i, my_levels);
 			send_to(peer, &out);
 		}
 	}
@@ -851,7 +904,7 @@ static void client_receive(buffer_type* in) {
 		server_kind = new_kind;
 		has_teams = new_teams;
 		room_options = new_options;
-		enet_peer_timeout(server_peer, 0, 0, 0); // back to ENet's normal timeouts
+		if (!demo.active) enet_peer_timeout(server_peer, 0, 0, 0); // back to ENet's normal timeouts
 		net_log("Connected as player %d", my_id);
 		add_notice(NET_NOTICE_WELCOME, my_id, room_name);
 		show_room_status();
@@ -885,6 +938,7 @@ static void client_receive(buffer_type* in) {
 		info.level = get_u8(in);
 		info.minutes = (int)get_u32(in);
 		info.ticks = (int)get_u32(in);
+		info.demos = get_u8(in) != 0;
 		net_match_type* m = &info.match;
 		int* const rules[] = {&m->kills, &m->minutes, &m->potion_time, &m->potions, &m->health, &m->respawn, &m->shield, &m->suicide, &m->unarmed};
 		for (size_t i = 0; i < sizeof(rules) / sizeof(rules[0]); ++i) *rules[i] = get_u16(in);
@@ -944,13 +998,14 @@ static void client_receive(buffer_type* in) {
 		int index = get_u8(in);
 		size_t size = in->size - in->pos;
 		if (in->error || index >= NET_LEVEL_COUNT || size == 0 || size > NET_LEVEL_SIZE) return;
-		if (host_levels.sizes[index] == 0) net_log("Level %d received from the host", index);
+		if (host_levels.sizes[index] == 0 && !demo.active) net_log("Level %d received from the host", index);
 		memcpy(host_levels.data[index], &in->data[in->pos], size);
 		host_levels.sizes[index] = (uint16_t)size;
 	}
 }
 
 static void client_disconnected(uint32_t reason) {
+	net_stop_recording();
 	bool was_in_room = my_id >= 0;
 	if (was_in_room) add_notice(NET_NOTICE_CLOSED, my_id, "");
 	server_peer = NULL;
@@ -972,6 +1027,185 @@ static void client_disconnected(uint32_t reason) {
 			else set_status("No answer from %s:%d", net_config.address, net_config.port);
 			break;
 	}
+}
+
+// ---- Demos ----
+
+// Saves a message as somebody who only watches would receive it.
+static void record(const buffer_type* b) {
+	if (recording.file == NULL || b->error || b->size < 2) return;
+	int slot = 0;
+	switch (b->data[0]) {
+		case PKT_PLAYER_STATE:
+			if (b->data[1] >= NET_MAX_SEATS) return;
+			slot = 1 + b->data[1];
+			break;
+		case PKT_SNAPSHOT:
+			slot = 1 + NET_MAX_SEATS;
+			break;
+		case PKT_WELCOME: case PKT_LEVEL: case PKT_RACE_START: // only at the start: each match has its own file
+		case PKT_PLAYER_JOINED: case PKT_PLAYER_LEFT: case PKT_PLACE: case PKT_EVENT: case PKT_PAUSE:
+		case PKT_SPECTATOR: case PKT_TEAM: case PKT_NAME: case PKT_CHAT:
+			break;
+		default:
+			return;
+	}
+	enet_uint32 time = recording.starting ? 0 : enet_time_get() - recording.start_time;
+	if (!net_record_write(recording.file, &recording.codec, time, slot, b->data, (int)b->size) || ftell(recording.file) > DEMO_MAX_BYTES) net_stop_recording();
+}
+
+// Client: what the host has sent. What we do ourselves is recorded when we send it.
+static void record_received(const buffer_type* b) {
+	if (b->size == 0) return;
+	switch (b->data[0]) {
+		case PKT_WELCOME: case PKT_LEVEL: case PKT_RACE_START:
+			return; // already at the start of the file
+		case PKT_SNAPSHOT:
+			if (!has_snapshot || snapshot_events != events_sent) return; // we don't use it either
+			break;
+	}
+	record(b);
+}
+
+bool net_allows_demos(void) {
+	return is_open() && race.active && race.info.demos;
+}
+
+bool net_is_recording(void) {
+	return recording.file != NULL;
+}
+
+void net_stop_recording(void) {
+	if (recording.file == NULL) return;
+	net_record_write_duration(recording.file, enet_time_get() - recording.start_time);
+	fclose(recording.file);
+	recording.file = NULL;
+}
+
+bool net_start_recording(FILE* file, int level) {
+	net_stop_recording();
+	if (host == NULL || my_id < 0 || !race.active) {
+		fclose(file);
+		return false;
+	}
+	net_record_info_type info = {
+		.version = NET_PROTOCOL_VERSION,
+		.mode = (uint8_t)(has_teams ? NET_ROOM_MODE_TEAMS : game_mode),
+		.recorder = (uint8_t)my_id,
+		.date = (uint64_t)time(NULL),
+	};
+	memcpy(info.room, room_name, sizeof(info.room));
+	memcpy(info.player, players[my_id].name, sizeof(info.player));
+	if (!net_record_write_info(file, &info)) {
+		fclose(file);
+		return false;
+	}
+	memset(&recording, 0, sizeof(recording));
+	recording.file = file;
+	recording.starting = true;
+	recording.start_time = enet_time_get();
+
+	// The same that a new spectator would receive now.
+	buffer_type out = {0};
+	players[NET_VIEWER] = (player_type){.active = true, .spectator = true, .team = has_teams ? NET_TEAM_RED : 0, .name = "Viewer"};
+	put_welcome(&out, NET_VIEWER);
+	memset(&players[NET_VIEWER], 0, sizeof(players[NET_VIEWER]));
+	record(&out);
+	for (int i = 0; i < NET_LEVEL_COUNT; ++i) {
+		const net_levels_type* levels = host_levels.sizes[i] != 0 ? &host_levels : my_levels;
+		if (levels->sizes[i] == 0) continue;
+		out = (buffer_type){0};
+		put_level(&out, i, levels);
+		record(&out);
+	}
+	uint8_t first_level = race.info.level;
+	if (game_mode != NET_GAME_RACE && level >= 1 && level <= 15) race.info.level = (uint8_t)level;
+	out = (buffer_type){0};
+	put_race(&out);
+	record(&out);
+	race.info.level = first_level;
+	for (int i = 0; i < NET_MAX_SEATS; ++i) {
+		if (!players[i].paused) continue;
+		out = (buffer_type){0};
+		put_pause(&out, i);
+		record(&out);
+	}
+	recording.starting = false;
+	return recording.file != NULL;
+}
+
+static void read_next(void) {
+	if (!net_record_read(demo.file, &demo.codec, &demo.next_time, demo.next, &demo.next_size)) demo.ended = true;
+}
+
+// While all the players were loading a level or in a cutscene, there is nothing to see.
+static bool is_demo_empty(void) {
+	for (int id = 0; id < NET_MAX_SEATS; ++id) {
+		if (players[id].active && players[id].has_state && demo.clock - players[id].state_time <= DEMO_EMPTY_MS) return false;
+	}
+	return true;
+}
+
+static void update_demo(void) {
+	enet_uint32 now = enet_time_get();
+	enet_uint32 passed = now - demo.last_time;
+	demo.last_time = now;
+	if (passed > 250) passed = 250; // the game was busy, for example loading a level: don't miss anything
+	if (is_demo_empty()) passed *= DEMO_EMPTY_SPEED;
+	demo.clock += passed * (uint32_t)demo.speed;
+	while (!demo.ended && demo.next_time <= demo.clock) {
+		buffer_type in = {0};
+		in.size = (size_t)demo.next_size <= sizeof(in.data) ? (size_t)demo.next_size : 0;
+		memcpy(in.data, demo.next, in.size);
+		client_receive(&in);
+		read_next();
+	}
+}
+
+static void close_demo(void) {
+	if (demo.file != NULL) fclose(demo.file);
+	memset(&demo, 0, sizeof(demo));
+}
+
+bool net_play_demo(FILE* file, char* error, int error_size) {
+	net_leave_room();
+	demo.file = file;
+	if (!net_record_read_info(file, &demo.info)) {
+		snprintf(error, error_size, "This file is not a NetPoP replay.");
+	} else if (demo.info.version != NET_PROTOCOL_VERSION) {
+		snprintf(error, error_size, "This replay was recorded with a different version of NetPoP.");
+	} else {
+		demo.active = true;
+		demo.speed = 1;
+		demo.last_time = enet_time_get();
+		read_next();
+		update_demo(); // the first messages: the room, the levels and the start of the match
+		if (my_id == NET_VIEWER && players[my_id].spectator && race.active) return true;
+		snprintf(error, error_size, "This replay is damaged.");
+	}
+	net_leave_room();
+	return false;
+}
+
+bool net_is_playing_demo(void) {
+	return demo.active;
+}
+
+bool net_has_demo_ended(void) {
+	return demo.active && demo.ended;
+}
+
+void net_set_demo_speed(int speed) {
+	demo.speed = speed;
+}
+
+void net_get_demo_times(uint32_t* now, uint32_t* total) {
+	*now = demo.clock;
+	*total = demo.info.duration;
+}
+
+int net_get_demo_recorder(void) {
+	return demo.info.recorder;
 }
 
 // ---- Public functions ----
@@ -1037,8 +1271,17 @@ bool net_start(const net_levels_type* levels, char* error, int error_size) {
 	return true;
 }
 
+static void update_network(void);
+
 bool net_update(void) {
-	if (host == NULL) return false;
+	if (demo.active) update_demo();
+	else if (host != NULL) update_network();
+	bool changed = status_changed;
+	status_changed = false;
+	return changed;
+}
+
+static void update_network(void) {
 	bool is_host = net_config.mode == NET_MODE_HOST;
 
 	ENetEvent event;
@@ -1054,7 +1297,10 @@ bool net_update(void) {
 					in.size = event.packet->dataLength;
 					memcpy(in.data, event.packet->data, in.size);
 					if (is_host) host_receive(event.peer, &in);
-					else client_receive(&in);
+					else {
+						client_receive(&in);
+						record_received(&in);
+					}
 				}
 				enet_packet_destroy(event.packet);
 				break;
@@ -1071,13 +1317,10 @@ bool net_update(void) {
 		host_drop_silent_peers();
 		net_lobby_announce(host);
 	}
-
-	bool changed = status_changed;
-	status_changed = false;
-	return changed;
 }
 
 void net_shutdown(void) {
+	net_stop_recording();
 	if (host == NULL) return;
 	if (net_config.mode == NET_MODE_HOST) net_lobby_stop_announcing(host);
 	for (size_t i = 0; i < host->peerCount; ++i) {
@@ -1091,6 +1334,7 @@ void net_shutdown(void) {
 
 void net_leave_room(void) {
 	net_shutdown();
+	close_demo();
 	my_id = -1;
 	memset(players, 0, sizeof(players));
 	memset(&race, 0, sizeof(race));
@@ -1148,12 +1392,17 @@ void net_send_state(const net_state_type* state) {
 		put_u8(&out, PKT_STATE);
 		put_state(&out, state);
 		send_on_channel(server_peer, &out, CHANNEL_UNRELIABLE);
+		out = (buffer_type){0};
+		put_u8(&out, PKT_PLAYER_STATE);
+		put_u8(&out, (uint8_t)my_id);
+		put_state(&out, state);
+		record(&out);
 	}
 }
 
 bool net_get_player(int id, net_state_type* state) {
-	if (host == NULL || !players[id].active || !players[id].has_state) return false;
-	if (enet_time_get() - players[id].state_time > STATE_TIMEOUT_MS) return false;
+	if (!is_open() || !players[id].active || !players[id].has_state) return false;
+	if (get_match_time() - players[id].state_time > STATE_TIMEOUT_MS) return false;
 	if (players[id].state.effects & NET_EFFECT_AWAY) return false;
 	*state = players[id].state;
 	return true;
@@ -1161,7 +1410,7 @@ bool net_get_player(int id, net_state_type* state) {
 
 bool net_take_guard(int id, net_guard_type* guard) {
 	player_type* p = &players[id];
-	if (host == NULL || !p->active || p->guard_count == 0) return false;
+	if (!is_open() || !p->active || p->guard_count == 0) return false;
 	*guard = p->guards[0];
 	memmove(&p->guards[0], &p->guards[1], --p->guard_count * sizeof(p->guards[0]));
 	return true;
@@ -1172,11 +1421,11 @@ const char* net_get_player_name(int id) {
 }
 
 bool net_player_exists(int id) {
-	return host != NULL && id >= 0 && id < NET_MAX_PLAYERS && id != my_id && players[id].active;
+	return is_open() && id >= 0 && id < NET_MAX_PLAYERS && id != my_id && players[id].active;
 }
 
 bool net_is_spectator(int id) {
-	return host != NULL && id >= 0 && id < NET_MAX_PLAYERS && players[id].active && players[id].spectator;
+	return is_open() && id >= 0 && id < NET_MAX_PLAYERS && players[id].active && players[id].spectator;
 }
 
 bool net_has_spectators(void) {
@@ -1196,6 +1445,7 @@ void net_set_spectator(bool spectator) {
 		host_balance_team(0);
 	} else {
 		send_to(server_peer, &out);
+		record(&out);
 	}
 }
 
@@ -1210,6 +1460,11 @@ void net_update_my_name(void) {
 	put_u8(&out, PKT_NAME);
 	put_text(&out, net_config.player_name);
 	send_to(server_peer, &out);
+	out = (buffer_type){0};
+	put_u8(&out, PKT_NAME);
+	put_u8(&out, (uint8_t)my_id);
+	put_text(&out, net_config.player_name);
+	record(&out);
 }
 
 bool net_send_chat(bool to_team, const char* text) {
@@ -1236,7 +1491,7 @@ uint64_t net_get_options(void) {
 }
 
 bool net_has_teams(void) {
-	return host != NULL && my_id >= 0 && has_teams;
+	return is_open() && my_id >= 0 && has_teams;
 }
 
 int net_get_team(int id) {
@@ -1257,7 +1512,7 @@ void net_set_team(int team) {
 }
 
 bool net_shares_level(void) {
-	return host != NULL && my_id >= 0 && game_mode != NET_GAME_RACE;
+	return is_open() && my_id >= 0 && game_mode != NET_GAME_RACE;
 }
 
 bool net_is_deathmatch(void) {
@@ -1281,6 +1536,7 @@ void net_send_event(const net_event_type* event) {
 	} else {
 		++events_sent;
 		send_to(server_peer, &out);
+		record(&out);
 	}
 }
 
@@ -1302,22 +1558,23 @@ bool net_take_event(int level, net_event_type* event) {
 
 void net_send_snapshot(const net_snapshot_type* snapshot) {
 	if (!net_shares_level() || !race.active || my_id != 0) return;
-	for (int id = 1; id < NET_MAX_PLAYERS; ++id) {
-		if (!players[id].active || players[id].peer == NULL) continue;
+	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
+		if (!players[id].active || (id != 0 && players[id].peer == NULL)) continue;
 		buffer_type out = {0};
 		put_u8(&out, PKT_SNAPSHOT);
 		put_u8(&out, race.number);
 		put_u16(&out, players[id].events_received);
 		put_u8(&out, snapshot->level);
 		for (int i = 0; i < snapshot->size; ++i) put_u8(&out, snapshot->data[i]);
-		send_to(players[id].peer, &out);
+		if (id == 0) record(&out);
+		else send_to(players[id].peer, &out);
 	}
 }
 
 bool net_take_snapshot(net_snapshot_type* snapshot) {
 	if (!has_snapshot) return false;
 	has_snapshot = false;
-	if (snapshot_events != events_sent) return false; // too old: the next one will do
+	if (snapshot_events != events_sent && !demo.active) return false; // too old: the next one will do
 	*snapshot = pending_snapshot;
 	return true;
 }
@@ -1327,8 +1584,12 @@ void net_set_paused(bool paused) {
 	players[my_id].paused = paused;
 	buffer_type out = {0};
 	put_pause(&out, my_id);
-	if (my_id == 0) send_to_others(&out, 0);
-	else send_to(server_peer, &out);
+	if (my_id == 0) {
+		send_to_others(&out, 0);
+	} else {
+		send_to(server_peer, &out);
+		record(&out);
+	}
 }
 
 int net_get_paused_player(void) {
@@ -1344,6 +1605,7 @@ void net_set_race_level(int level) {
 }
 
 void net_end_race(void) {
+	net_stop_recording();
 	race.active = false;
 	show_room_status();
 }
@@ -1364,7 +1626,7 @@ bool net_get_race(net_race_type* info) {
 	*info = race.info;
 	if (info->minutes > 0) { // zero or less: no time limit
 		int left = (info->minutes - 1) * TICKS_PER_MINUTE + info->ticks;
-		left -= (int)((uint64_t)(enet_time_get() - race.start_time) * TICKS_PER_SECOND / 1000);
+		left -= (int)((uint64_t)(get_match_time() - race.start_time) * TICKS_PER_SECOND / 1000);
 		if (left < 1) left = 1;
 		info->minutes = left / TICKS_PER_MINUTE + 1;
 		info->ticks = left % TICKS_PER_MINUTE;
