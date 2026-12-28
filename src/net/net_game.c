@@ -9,6 +9,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_dm.h"
 #include "net_game.h"
 #include "net_spec.h"
+#include "net_update.h"
 
 #include <signal.h>
 #ifdef _WIN32
@@ -219,6 +220,7 @@ void net_game_start(void) {
 	char error[256];
 	if (!open_room(error, sizeof(error))) fail(error);
 	atexit(net_shutdown);
+	if (check_param("validate") == NULL) net_update_start();
 	// The server and the room list wait in the title.
 	if (net_config.dedicated || net_config.show_rooms) custom->skip_title = 0;
 	net_game_update();

@@ -237,4 +237,7 @@ bool net_take_place(net_place_type* place);
 // Short text with the current status, for the window title.
 const char* net_get_status(void);
 
+// Returns true if the last room didn't let us in because it uses another version.
+bool net_was_refused_by_version(void);
+
 #endif

@@ -21,6 +21,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "common.h"
 #include "net/net_game.h"
 #include "net/net_dm.h"
+#include "net/net_update.h"
 
 #ifdef USE_MENU
 
@@ -148,6 +149,7 @@ enum setting_ids {
 	SETTING_RESET_ALL_SETTINGS,
 	SETTING_SHOW_MENU_ON_PAUSE,
 	SETTING_ENABLE_INFO_SCREEN,
+	SETTING_AUTOMATIC_UPDATES, // NetPoP
 	SETTING_ENABLE_SOUND,
 	SETTING_ENABLE_MUSIC,
 	SETTING_ENABLE_CONTROLLER_RUMBLE,
@@ -337,6 +339,9 @@ setting_type general_settings[] = {
 		{.id = SETTING_ENABLE_INFO_SCREEN, .style = SETTING_STYLE_TOGGLE, .linked = &enable_info_screen,
 				.text = "Display info screen on launch",
 				.explanation = "Display the SDLPoP information screen when the game starts."},
+		{.id = SETTING_AUTOMATIC_UPDATES, .style = SETTING_STYLE_TOGGLE, .linked = &net_update_enabled, // NetPoP
+				.text = "Automatic updates",
+				.explanation = "When the game starts, look for a new version of NetPoP on GitHub, install it and open the game again."},
 		{.id = SETTING_ENABLE_SOUND, .style = SETTING_STYLE_TOGGLE, .linked = &is_sound_on,
 				.text = "Enable sound",
 				.explanation = "Turn sound on or off."},
@@ -1925,6 +1930,7 @@ void confirmation_dialog_result(int which_dialog, int button) {
 			play_menu_sound(sound_10_sword_vs_sword);
 			were_settings_changed = true;
 			set_options_to_default();
+			net_update_enabled = 1; // NetPoP
 			turn_setting_on_off(SETTING_USE_INTEGER_SCALING, use_integer_scaling, NULL);
 #ifdef USE_LIGHTING
 			turn_setting_on_off(SETTING_ENABLE_LIGHTING, enable_lighting, NULL);
@@ -2388,6 +2394,22 @@ unsigned int crc32c(unsigned char *message, size_t size) {
 
 dword exe_crc = 0;
 
+// NetPoP: a new version of the program keeps the settings, unless their format has changed.
+// So this is not the fingerprint of the program anymore, but the sizes of all the settings.
+static int process_fingerprint(SDL_RWops* rw, void* data, size_t data_size) {
+	exe_crc = exe_crc * 31 + (dword)data_size;
+	return 1;
+}
+
+void calculate_exe_crc(void) {
+	if (exe_crc == 0) {
+		exe_crc = 1;
+		process_ingame_settings_user_managed(NULL, process_fingerprint);
+		process_ingame_settings_mod_managed(NULL, process_fingerprint);
+	}
+}
+
+#if 0 // SDLPoP:
 void calculate_exe_crc(void) {
 	if (exe_crc == 0) {
 		// Get the CRC32 fingerprint of the executable.
@@ -2410,6 +2432,7 @@ void calculate_exe_crc(void) {
 		}
 	}
 }
+#endif
 
 void save_ingame_settings(void) {
 	SDL_RWops* rw = SDL_RWFromFile(locate_save_file("SDLPoP.cfg"), "wb");
@@ -2440,8 +2463,7 @@ void load_ingame_settings(void) {
 	// If there is a SDLPoP.cfg file, let it override the settings
 	SDL_RWops* rw = SDL_RWFromFile(cfg_filename, "rb");
 	if (rw != NULL) {
-		// SDLPoP.cfg should be invalidated if the prince executable changes.
-		// This allows us not to worry about future and backward compatibility of this file.
+		// SDLPoP.cfg should be invalidated if the format of the settings changes. // NetPoP
 		calculate_exe_crc();
 		dword expected_crc = 0;
 		SDL_RWread(rw, &expected_crc, sizeof(expected_crc), 1);
@@ -2468,6 +2490,7 @@ void menu_was_closed(void) {
 	escape_key_suppressed = (key_states[SDL_SCANCODE_BACKSPACE] & KEYSTATE_HELD || key_states[SDL_SCANCODE_ESCAPE] & KEYSTATE_HELD);
 	if (were_settings_changed) {
 		save_ingame_settings();
+		net_update_setting_changed(); // NetPoP
 		were_settings_changed = false;
 	}
 	// In fullscreen mode, hide the mouse cursor (because it is only needed in the menu).

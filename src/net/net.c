@@ -86,6 +86,7 @@ static const net_levels_type* my_levels = NULL;
 static net_levels_type host_levels; // only used by the client. sizes = 0: we have the same ones
 static char room_name[NET_ROOM_SIZE];
 static char status[160] = "";
+static bool refused_by_version = false;
 static bool status_changed = false;
 
 static struct {
@@ -960,10 +961,11 @@ static void client_disconnected(uint32_t reason) {
 	has_teams = false;
 	game_mode = NET_GAME_RACE;
 	server_kind = SERVER_PLAYS;
+	refused_by_version = false;
 	switch (reason) {
 		case REASON_FULL:     set_status("Could not join: the room is full"); break;
 		case REASON_NO_SPECTATORS: set_status("Could not join: there is no room for spectators"); break;
-		case REASON_VERSION:  set_status("Could not join: the host uses a different version of NetPoP"); break;
+		case REASON_VERSION:  refused_by_version = true; set_status("Could not join: the host uses a different version of NetPoP"); break;
 		case REASON_BAD_DATA: set_status("Could not join: the host refused the connection"); break;
 		default:
 			if (was_in_room) set_status("Disconnected from the host");
@@ -973,6 +975,10 @@ static void client_disconnected(uint32_t reason) {
 }
 
 // ---- Public functions ----
+
+bool net_was_refused_by_version(void) {
+	return refused_by_version;
+}
 
 bool net_start(const net_levels_type* levels, char* error, int error_size) {
 	if (net_config.mode == NET_MODE_OFF) return true;

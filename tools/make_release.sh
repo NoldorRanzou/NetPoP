@@ -1,10 +1,13 @@
 #!/bin/bash
 # NetPoP: builds the game and packs everything needed to play into release/NetPoP-<version>-win64.zip.
-# Run it from the MSYS2 UCRT64 terminal: tools/make_release.sh [version]
+# Run it from the MSYS2 UCRT64 terminal: tools/make_release.sh
+# The version is NETPOP_VERSION, in src/config.h. For the games to update by themselves, publish the .zip on GitHub
+# as a release with the tag v<version>, without changing the name of the file.
 set -e
 cd "$(dirname "$0")/.."
 BIN=/ucrt64/bin
-version=${1:-test-$(date +%Y%m%d)}
+version=$(sed -n 's/^#define NETPOP_VERSION "\([0-9.]*\)"$/\1/p' src/config.h)
+[ -n "$version" ] || { echo "NETPOP_VERSION not found in src/config.h" >&2; exit 1; }
 name=NetPoP-$version-win64
 out=release/$name
 

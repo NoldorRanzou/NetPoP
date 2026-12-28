@@ -3,8 +3,8 @@
 CC = gcc
 RM = rm -f
 
-HFILES = common.h config.h data.h proto.h types.h net/net.h net/net_cli.h net/net_game.h net/net_coop.h net/net_dm.h net/net_spec.h net/net_rooms.h net/net_lobby.h net/net_browser.h net/net_chat.h
-OBJ = main.o data.o seg000.o seg001.o seg002.o seg003.o seg004.o seg005.o seg006.o seg007.o seg008.o seg009.o seqtbl.o replay.o options.o lighting.o screenshot.o menu.o midi.o opl3.o stb_vorbis.o net/net.o net/net_cli.o net/net_game.o net/net_coop.o net/net_dm.o net/net_spec.o net/net_rooms.o net/net_lobby.o net/net_browser.o net/net_chat.o
+HFILES = common.h config.h data.h proto.h types.h net/net.h net/net_cli.h net/net_game.h net/net_coop.h net/net_dm.h net/net_spec.h net/net_rooms.h net/net_lobby.h net/net_browser.h net/net_chat.h net/net_update.h
+OBJ = main.o data.o seg000.o seg001.o seg002.o seg003.o seg004.o seg005.o seg006.o seg007.o seg008.o seg009.o seqtbl.o replay.o options.o lighting.o screenshot.o menu.o midi.o opl3.o stb_vorbis.o net/net.o net/net_cli.o net/net_game.o net/net_coop.o net/net_dm.o net/net_spec.o net/net_rooms.o net/net_lobby.o net/net_browser.o net/net_chat.o net/net_update.o
 BIN = ../NetPoP
 # The same program, but it is a console application and starts as a dedicated server.
 SERVER_BIN = ../NetPoP-Server
@@ -24,7 +24,8 @@ CFLAGS += $(shell pkg-config --cflags sdl2 SDL2_image libenet)
 
 # On Windows, ENet needs the system networking libraries.
 ifneq ($(findstring _NT,$(OS)),)
-LIBS += -lws2_32 -lwinmm
+LIBS += -lws2_32 -lwinmm -lwinhttp -lbcrypt
+ICON = icon.o # the icon of the .exe files
 SERVER_LDFLAGS = -mconsole
 MASTER_LIBS = -static -lenet -lws2_32 -lwinmm
 endif
@@ -36,7 +37,7 @@ endif
 all: $(BIN) $(SERVER_BIN) $(MASTER_BIN)
 
 clean:
-	$(RM) $(OBJ) main_server.o master/master.o $(BIN) $(SERVER_BIN) $(MASTER_BIN)
+	$(RM) $(OBJ) $(ICON) main_server.o master/master.o $(BIN) $(SERVER_BIN) $(MASTER_BIN)
 
 install:
 	./install.sh
@@ -44,14 +45,17 @@ install:
 uninstall:
 	./uninstall.sh
 
-$(BIN): $(OBJ)
-	$(CC) $(LDFLAGS) $(OBJ) -o $@ $(LIBS) -lm
+$(BIN): $(OBJ) $(ICON)
+	$(CC) $(LDFLAGS) $(OBJ) $(ICON) -o $@ $(LIBS) -lm
 
-$(SERVER_BIN): $(SERVER_OBJ)
-	$(CC) $(LDFLAGS) $(SERVER_OBJ) -o $@ $(LIBS) $(SERVER_LDFLAGS) -lm
+$(SERVER_BIN): $(SERVER_OBJ) $(ICON)
+	$(CC) $(LDFLAGS) $(SERVER_OBJ) $(ICON) -o $@ $(LIBS) $(SERVER_LDFLAGS) -lm
 
-$(MASTER_BIN): $(MASTER_OBJ)
-	$(CC) $(LDFLAGS) $(MASTER_OBJ) -o $@ $(MASTER_LIBS)
+$(MASTER_BIN): $(MASTER_OBJ) $(ICON)
+	$(CC) $(LDFLAGS) $(MASTER_OBJ) $(ICON) -o $@ $(MASTER_LIBS)
+
+icon.o: icon.rc icon.ico
+	windres $< -o $@
 
 main_server.o: main.c $(HFILES)
 	$(CC) $(CPPFLAGS) -DNETPOP_SERVER $(CFLAGS) $(LDFLAGS) -c $< -o $@

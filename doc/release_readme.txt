@@ -1,5 +1,6 @@
-NetPoP - Prince of Persia with online multiplayer
-Test version @VERSION@, for 64-bit Windows 10 and 11
+NetPoP - Prince of Persia with online multiplayer, by Noldor Ranzou
+Based on SDLPoP, by David Nagy and others
+Version @VERSION@, for 64-bit Windows 10 and 11
 
 This is an early version made for testing. Everybody in a room needs the same version.
 
@@ -41,6 +42,20 @@ UDP port 27015 to your PC ("port forwarding").
 
 When everybody is in, the host leaves the F2 screen and presses any key to start.
 More players can join later.
+
+
+UPDATES
+-------
+When NetPoP starts, it asks GitHub for the newest version. If there is one, it is downloaded
+in the background, installed when you are on the title screen and not in a room, and
+the game opens again. Your name, settings and saved games stay as they are.
+
+To turn it off: Esc while playing > Settings > General > Automatic updates. You can also
+write "updates = off" in netpop.cfg, or start the game with -update 0.
+
+If you change the levels of the folder "levels", save them with another name:
+an update replaces the files that come with the game, except SDLPoP.ini.
+Dedicated servers don't update by themselves: their window says if there is a new version.
 
 
 MODES
@@ -96,6 +111,7 @@ They are written after the name of the program, in a command window or a shortcu
 -team red|blue|auto       your team
 -spectate                 enter to watch
 -rooms                    open the list of rooms at the start
+-update 0|1               look for a new version at the start (1)
 -master <address:port>    another server for the list of rooms, or "off"
 
 For whoever creates the room:

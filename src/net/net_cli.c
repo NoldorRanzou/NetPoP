@@ -16,6 +16,7 @@ net_config_type net_config = {
 	.master = NET_DEFAULT_MASTER,
 	.min_players = 1,
 	.arena = 1,
+	.updates = 1,
 	.is_public = 1,
 	.allow_spectators = 1,
 	.max_spectators = 4,
@@ -54,8 +55,9 @@ static const struct {
 	{"-public",     &net_config.is_public,         0,   1},
 	{"-teams",      &net_config.teams,             0,   1},
 	{"-arena",      &net_config.arena,             1,   2},
+	{"-update",     &net_config.updates,           0,   1},
 };
-#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 8)
+#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 9)
 #define MATCH_NUMBER_COUNT ((int)(sizeof(match_numbers) / sizeof(match_numbers[0])))
 
 // In the order of net_potions_type.
@@ -140,6 +142,7 @@ void net_config_load(const char* path) {
 		size_t length = strlen(value);
 		while (length > 0 && value[length - 1] == ' ') value[--length] = '\0';
 		if (strcmp(key, "name") == 0) copy_name(net_config.player_name, sizeof(net_config.player_name), value);
+		if (strcmp(key, "updates") == 0) net_config.updates = strcmp(value, "off") != 0;
 		if (strcmp(key, "team") == 0) parse_team(value);
 		if (strcmp(key, "master") == 0) copy_text(net_config.master, sizeof(net_config.master), value);
 	}
@@ -153,6 +156,8 @@ bool net_config_save(const char* path) {
 	fprintf(file, "# name: what the other players see\n");
 	fprintf(file, "# team: red, blue or auto, for deathmatch with teams\n");
 	fprintf(file, "# master: another server with the list of rooms, for example 203.0.113.5:27100, or off\n");
+	fprintf(file, "# updates: on or off. When the game starts, it looks for a new version and installs it\n");
+	fprintf(file, "updates = %s\n", net_config.updates ? "on" : "off");
 	fprintf(file, "name = %s\n", net_config.player_name);
 	fprintf(file, "team = %s\n", team_names[net_config.team]);
 	// The usual one is not saved: it may change in another version.
@@ -270,6 +275,7 @@ bool net_cli_parse(int* argc, char** argv, char* error, int error_size) {
 	}
 
 	argv[kept] = NULL;
+	net_config.started_online = want_host || want_connect;
 	*argc = kept;
 
 	// NukemNet may still send the choices of the server after "Dedicated Server" was unticked.

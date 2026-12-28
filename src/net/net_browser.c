@@ -10,6 +10,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_dm.h"
 #include "net_game.h"
 #include "net_lobby.h"
+#include "net_update.h"
 
 extern char last_text_input; // seg009.c
 
@@ -301,6 +302,7 @@ bool net_browser_key(int key) {
 			return true;
 		}
 	}
+	if (box == NO_BOX && net_get_my_id() < 0 && !net_is_connecting()) net_update_tick(); // not in a room
 	if (key == SDL_SCANCODE_F2) {
 		open_browser();
 		return true;
@@ -331,14 +333,22 @@ static int get_team_color(int team) {
 	return team == NET_TEAM_RED ? color_12_brightred : team == NET_TEAM_BLUE ? color_9_brightblue : color_7_lightgray;
 }
 
+// How high the text of the title is. It goes at the top because the original copyright is at the bottom.
+static int get_title_height(void) {
+	return (net_has_teams() && !net_config.dedicated) || net_update_get_text()[0] != '\0' ? 34 : 23;
+}
+
 static void draw_title_line(void) {
+	draw_line(4, 316, 2, halign_center, "NetPoP " NETPOP_VERSION " - ONLINE VERSION BY " NETPOP_AUTHOR, color_14_brightyellow);
 	const char* text = net_game_is_online() ? net_get_status() : "F2: PLAY ONLINE";
-	draw_line(4, 316, 191, halign_center, text, color_15_brightwhite);
+	draw_line(4, 316, 13, halign_center, text, color_15_brightwhite);
 	if (net_has_teams() && !net_config.dedicated) {
 		int team = net_get_team(net_get_my_id());
 		char line[48];
 		snprintf(line, sizeof(line), "YOUR TEAM: %s   F7: CHANGE", net_dm_get_team_name(team));
-		draw_line(4, 316, 180, halign_center, line, get_team_color(team));
+		draw_line(4, 316, 24, halign_center, line, get_team_color(team));
+	} else {
+		draw_line(4, 316, 24, halign_center, net_update_get_text(), color_11_brightcyan);
 	}
 }
 
@@ -544,7 +554,7 @@ bool net_browser_is_shown(void) {
 
 void net_browser_draw(rect_type* drawn_rect) {
 	*drawn_rect = screen_rect;
-	if (screen == CLOSED) drawn_rect->top = net_has_teams() && !net_config.dedicated ? 178 : 189;
+	if (screen == CLOSED) drawn_rect->bottom = (short)get_title_height();
 	draw_rect_with_alpha(drawn_rect, color_0_black, screen == CLOSED ? 160 : 235);
 	switch (screen) {
 		case CLOSED:       draw_title_line(); break;

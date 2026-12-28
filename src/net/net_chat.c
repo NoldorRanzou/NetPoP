@@ -155,8 +155,8 @@ bool net_chat_draw(rect_type* drawn_rect) {
 	while (first > 0 && (typed != NULL || in_room_screen || SDL_GetTicks() - lines[first - 1].time < SHOW_MS)) --first;
 	bool is_shown = typed != NULL || first < line_count;
 	if (is_shown) {
-		// While playing, at the top, under the line that spectators have there.
-		int top = in_room_screen ? 176 - 11 - LINE_COUNT * LINE_HEIGHT : 11;
+		// While playing, at the top, under the line that spectators have there. On the title, under its texts.
+		int top = in_room_screen ? 176 - 11 - LINE_COUNT * LINE_HEIGHT : net_browser_is_shown() ? 35 : 11;
 		const rect_type area = {(short)(typed != NULL && !in_room_screen ? 0 : top), 0, (short)(top + LINE_COUNT * LINE_HEIGHT + (in_room_screen ? 11 : 0)), 320};
 		draw_rect_with_alpha(&area, color_0_black, 0);
 		if (typed != NULL) draw_typed(typed, to_team, in_room_screen ? area.bottom - 10 : 0);

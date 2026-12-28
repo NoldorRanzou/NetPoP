@@ -24,6 +24,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "net/net_spec.h"
 #include "net/net_browser.h"
 #include "net/net_dm.h"
+#include "net/net_update.h"
 #include <setjmp.h>
 #define _USE_MATH_DEFINES
 #include <math.h>
@@ -2446,7 +2447,7 @@ void show_quotes() {
 const rect_type splash_text_1_rect = {0, 0, 50, 320};
 const rect_type splash_text_2_rect = {50, 0, 200, 320};
 
-const char* splash_text_1 = "NetPoP\nbased on SDLPoP " SDLPOP_VERSION; // NetPoP
+const char* splash_text_1 = "NetPoP " NETPOP_VERSION " by " NETPOP_AUTHOR "\nbased on SDLPoP " SDLPOP_VERSION; // NetPoP
 const char* splash_text_2 =
 		"On the title screen, press F2 to play online.\n" // NetPoP
 		"\n"
@@ -2474,6 +2475,7 @@ void show_splash() {
 	int key = 0;
 	do {
 		idle();
+		net_update_tick(); // NetPoP
 		key = key_test_quit();
 
 		bool joy_input = 0;

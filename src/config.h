@@ -31,7 +31,13 @@ The authors of this program may be contacted at https://forum.princed.org
 #define POP_MAX_OPTIONS_SIZE 256
 
 #define SDLPOP_VERSION "1.24 RC"
-#define WINDOW_TITLE "Prince of Persia (SDLPoP) v" SDLPOP_VERSION
+// NetPoP: numbers separated by dots. A release on GitHub has the tag "v" + this.
+#ifndef NETPOP_VERSION
+#define NETPOP_VERSION "0.9"
+#endif
+#define NETPOP_REPOSITORY "NoldorRanzou/NetPoP"
+#define NETPOP_AUTHOR "Noldor Ranzou"
+#define WINDOW_TITLE "NetPoP " NETPOP_VERSION
 
 #if ! (defined WIN32 || _WIN32 || WIN64 || _WIN64)
 #define POP_DIR_NAME "SDLPoP"
