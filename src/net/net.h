@@ -87,6 +87,7 @@ typedef struct net_race_type {
 
 // Something to tell the player: who comes and goes, and the chat.
 #define NET_CHAT_SIZE 96 // bytes, with the final zero
+#define NET_MAP_NAME_SIZE 32
 typedef enum net_notice_kind_type {
 	NET_NOTICE_WELCOME,  // we have entered the room called "text"
 	NET_NOTICE_CLOSED,   // the room no longer exists for us
@@ -99,6 +100,8 @@ typedef enum net_notice_kind_type {
 	NET_NOTICE_TEAM,
 	NET_NOTICE_CHAT,
 	NET_NOTICE_TEAM_CHAT,
+	NET_NOTICE_MAP,      // "text" is the map that is going to be played
+	NET_NOTICE_TEXT,     // "text" is all there is to say
 } net_notice_kind_type;
 typedef struct net_notice_type {
 	net_notice_kind_type kind;
@@ -234,6 +237,37 @@ bool net_take_race_start(void);
 
 // Reports that the local player has finished a level (or NET_GAME_END).
 void net_send_level_finished(int level);
+
+// How a player is doing in the race, and in the room.
+typedef struct net_standing_type {
+	int wins;       // matches won since they entered the room
+	int level;      // where they are now
+	int done_level; // the last one they have finished: 0 = none, NET_GAME_END = the whole game
+	int done_place; // in which place
+	int seconds;    // and when, since the start of the race
+} net_standing_type;
+// Host: the levels passed to net_start() have changed. "old" is a copy of the previous ones. The others receive the new ones.
+void net_levels_changed(const net_levels_type* old);
+
+// Deathmatch with several maps: the names of this one and the next one. Empty if there is only one.
+void net_set_map(const char* name, const char* next);
+const char* net_get_next_map(void);
+
+// The local player counts too, but not a dedicated server.
+bool net_is_in_room(int id);
+uint32_t net_get_player_address(int id); // host only. As in ENet
+
+// Host: a line in the chat that nobody has written. id = -1: for all.
+void net_send_text(int id, const char* text);
+// Host: the player has to leave the room.
+void net_kick(int id, bool is_banned);
+
+bool net_get_standing(int id, net_standing_type* standing);
+int net_get_team_wins(int team);
+
+// Host: somebody has won the match. "winner" is -1 if it was a team, and "team" is 0 if it was a player.
+// It doesn't count if nobody else was playing. Races are counted by net.c itself.
+void net_add_win(int winner, int team);
 
 // Returns true if there is a new result to show.
 bool net_take_place(net_place_type* place);

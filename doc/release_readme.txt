@@ -87,7 +87,7 @@ Y                chat only with your team. Spectators chat with each other
 F4               change your name
 F7               change your team, in Team Deathmatch
 F8               watch, or play again. While watching, Left and Right change the player
-Tab              score, in deathmatch
+Tab              score, in deathmatch and in a race: places, levels and matches won
 
 The menu (Esc) stops the game for everybody in co-op, and only for you in the other
 modes. In deathmatch, the others can't see you or hurt you meanwhile, and you come back
@@ -96,6 +96,37 @@ to the same place. But if somebody has just hit you, leaving counts as a death.
 In a room there are no cheats, quicksaves or fast forward. The fixes of the
 original game (Settings > Gameplay) are those of whoever has created the room, and the
 MODS settings are not used. Choose them before creating it: they are hidden in a room.
+
+
+VOTES
+-----
+The players of a room can vote. Press T, write one of these and press ENTER:
+
+!help                     show the commands
+!yes  !no                 vote
+!map                      show the maps, with their numbers (deathmatch)
+!map arena2               the next match has this map. The number works too
+!next                     end this match and go to the next one
+!restart                  start the match or the race again
+!kick Ana                 kick somebody out. They can't come back for 5 minutes
+!players                  show the players, with their numbers
+!kills 20  !minutes 5     change a rule from the next match. Also !potions, !potiontime,
+                          !health, !respawn, !shield, !suicide and !unarmed (see OPTIONS)
+
+A vote lasts 30 seconds, and passes when more than half of the players say yes. When the
+time is up, it also passes with two or more yes, if there are fewer no; but not to kick.
+Whoever creates the room doesn't need a vote: the same commands work at once. Also:
+
+!ban Ana                  kick somebody out, and don't let their address in again.
+!ban 203.0.113.9          The same, with the address
+!unban 203.0.113.9        let this address in again
+!bans                     show the banned addresses
+!votes on, !votes off     allow votes or not
+
+In the window of NetPoP-Server.exe, write them without the "!". There are two more there:
+"say hello" writes in the chat, and "quit" closes the server.
+The banned addresses are in bans.txt, next to the program. It can be changed with Notepad.
+Some connections change their address from time to time, or share it with other people.
 
 
 REPLAYS (F3)
@@ -115,7 +146,7 @@ F, S             faster (up to 8 times) and slower (down to a quarter)
 Left, Right      see another player
 C                automatic camera: it goes to the player with more action
 H                hide or show the line with the name and the time
-Tab              score, in deathmatch
+Tab              score, in deathmatch and in a race
 Esc              back to the list
 
 Whoever creates the room decides if the matches can be recorded: with D when creating it
@@ -149,8 +180,12 @@ For whoever creates the room:
 -levelset <file>          other levels. The players get them from the host.
 -arena 1|2                arena of deathmatch without -levelset: 1 = big, up to 8 players,
                           2 = small, for 2 to 4. They are levels\arena1.dat and arena2.dat
+-map <name>               deathmatch: a map of the folder "levels", like arena1, or another
+                          file. Write it several times to play one after the other:
+                          -map arena1 -map arena2. "-map all" plays all those of the folder
 -public 0|1               show the room in the lists (1)
 -demos 0|1                the players may record the matches (1)
+-votes 0|1                the players can vote with commands in the chat (1)
 -allowspec 0|1            allow people to watch (1)
 -maxspec 0 to 4           how many (4)
 
@@ -175,6 +210,15 @@ Its window shows who comes and goes, the kills, the results and the chat, with t
 
 -minplayers 1 to 8        players needed to start
 -video 1  -audio 1        show the match, following the players (for streaming)
+
+The first time, it creates netpop.cfg, next to the program, with these lines among others.
+Change them with Notepad, and open the server again:
+
+    maps = arena1, arena2
+    votes = on
+
+"maps" is the cycle of maps of deathmatch, from the folder "levels". The map changes after
+each match, and the players get it by themselves. To add your own, copy the .dat file there.
 
 NetPoP-Master.exe is the list of rooms. Only one person needs to run it, on a server
 with a public address. It uses UDP port 27100, which must be open in the firewall:

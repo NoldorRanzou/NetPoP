@@ -5,6 +5,8 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "../common.h"
 #include "net.h"
 #include "net_browser.h"
+#include "net_dm.h"
+#include "net_race.h"
 #include "net_chat.h"
 #include "net_cli.h"
 #include "net_dm.h"
@@ -73,6 +75,15 @@ static void add_notice(const net_notice_type* notice) {
 			snprintf(text, sizeof(text), "T: CHAT%s", net_has_teams() ? "   Y: ONLY FOR YOUR TEAM   F7: CHANGE YOUR TEAM" : "");
 			color = color_7_lightgray;
 			break;
+		case NET_NOTICE_TEXT:
+			net_game_copy_name(text, NET_CHAT_SIZE, notice->text);
+			break;
+		case NET_NOTICE_MAP: {
+			char map[NET_MAP_NAME_SIZE];
+			net_game_copy_name(map, sizeof(map), notice->text);
+			snprintf(text, sizeof(text), "MAP: %s", map);
+			break;
+		}
 		case NET_NOTICE_CLOSED:
 			snprintf(text, sizeof(text), "YOU ARE NO LONGER IN THE ROOM: IT HAS CLOSED OR THE CONNECTION WAS LOST");
 			break;
@@ -162,13 +173,14 @@ bool net_chat_draw(rect_type* drawn_rect) {
 	bool is_shown = typed != NULL || first < line_count;
 	if (is_shown) {
 		// While playing, at the top, under the line that spectators have there. On the title, under its texts.
-		int top = in_room_screen ? 176 - 11 - LINE_COUNT * LINE_HEIGHT : net_browser_is_shown() ? 35 : 11;
+		bool at_bottom = typed == NULL && !in_room_screen && (net_dm_shows_scores() || net_race_shows_table()); // not over the table
+		int top = at_bottom ? 189 - LINE_COUNT * LINE_HEIGHT : in_room_screen ? 176 - 11 - LINE_COUNT * LINE_HEIGHT : net_browser_is_shown() ? 35 : 11;
 		const rect_type area = {(short)(typed != NULL && !in_room_screen ? 0 : top), 0, (short)(top + LINE_COUNT * LINE_HEIGHT + (in_room_screen ? 11 : 0)), 320};
 		draw_rect_with_alpha(&area, color_0_black, 0);
 		if (typed != NULL) draw_typed(typed, to_team, in_room_screen ? area.bottom - 10 : 0);
 		for (int i = first; i < line_count; ++i) {
 			const line_type* line = &lines[i];
-			int y = top + (i - first) * LINE_HEIGHT;
+			int y = top + (i - first + (at_bottom ? LINE_COUNT - (line_count - first) : 0)) * LINE_HEIGHT;
 			int width = get_line_width(line->text, (int)strlen(line->text)) + (line->sample != NO_SAMPLE ? 13 : 6);
 			const rect_type box = {(short)y, 0, (short)(y + LINE_HEIGHT), (short)MIN(width, 320)};
 			draw_box(&box, in_room_screen ? 255 : 160, line->text, line->color, line->sample);

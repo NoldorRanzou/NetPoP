@@ -6,6 +6,13 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 */
 #include "../src/net/net.h"
 #include "../src/net/net_cli.h"
+#include "../src/net/net_ban.h"
+#include "../src/net/net_vote.h"
+
+// The bot has no votes and no bans: these are part of the game.
+void net_vote_command(int from, const char* text) { (void)from; (void)text; }
+bool net_ban_has(uint32_t address) { (void)address; return false; }
+bool net_ban_is_blocked(uint32_t address) { (void)address; return false; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <windows.h>

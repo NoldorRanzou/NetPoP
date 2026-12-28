@@ -192,6 +192,8 @@ static void host_end_match(int who) {
 	if (match_over) return;
 	SEND(EV_MATCH_OVER, (byte)who);
 	end_match(who);
+	if (who >= NET_TEAM_WINNER && who != NOBODY) net_add_win(-1, who - NET_TEAM_WINNER);
+	else if (who != NOBODY) net_add_win(who, 0);
 }
 
 static bool is_valid_winner(int who) {
@@ -726,10 +728,13 @@ void net_dm_draw_scores(rect_type* drawn_rect) {
 		order[i] = id;
 	}
 	char text[48];
-	rect_type box = {30, 70, (short)(30 + 22 + 12 * count + (teams ? 14 : 0)), 250};
+	rect_type box = {30, 50, (short)(30 + 22 + 12 * count + (teams ? 14 : 0) + 11), 270};
 	draw_rect_with_alpha(&box, color_0_black, 176);
 	rect_type line = {(short)(box.top + 5), (short)(box.left + 8), (short)(box.top + 15), (short)(box.right - 8)};
-	if (match_over) snprintf(text, sizeof(text), "NEXT MATCH SOON");
+	char next_map[NET_MAP_NAME_SIZE];
+	net_game_copy_name(next_map, sizeof(next_map), net_get_next_map());
+	if (match_over && next_map[0] != '\0') snprintf(text, sizeof(text), "NEXT MAP: %s", next_map);
+	else if (match_over) snprintf(text, sizeof(text), "NEXT MATCH SOON");
 	else if (rules.kills > 0) snprintf(text, sizeof(text), "FIRST TO %d", rules.kills);
 	else snprintf(text, sizeof(text), "%s", teams ? "TEAM DEATHMATCH" : "DEATHMATCH");
 	show_text_with_color(&line, halign_center, valign_top, text, color_14_brightyellow);
@@ -742,9 +747,17 @@ void net_dm_draw_scores(rect_type* drawn_rect) {
 		show_text_with_color(&line, halign_left, valign_top, text, color_12_brightred);
 		snprintf(text, sizeof(text), "BLUE %d", team_scores[1]);
 		show_text_with_color(&line, halign_right, valign_top, text, color_9_brightblue);
+		snprintf(text, sizeof(text), "WINS %d - %d", net_get_team_wins(NET_TEAM_RED), net_get_team_wins(NET_TEAM_BLUE));
+		show_text_with_color(&line, halign_center, valign_top, text, color_7_lightgray);
 		line.top += 3;
 		line.bottom += 3;
 	}
+	line.top += 11;
+	line.bottom += 11;
+	rect_type points = line;
+	points.right -= 34;
+	show_text_with_color(&points, halign_right, valign_top, "KILLS", color_8_darkgray);
+	show_text_with_color(&line, halign_right, valign_top, "WINS", color_8_darkgray);
 	for (int i = 0; i < count; ++i) {
 		int id = order[i];
 		line.top += 12;
@@ -753,11 +766,17 @@ void net_dm_draw_scores(rect_type* drawn_rect) {
 		rect_type sample = {(short)(line.top + 1), line.left, (short)(line.top + 7), (short)(line.left + 6)};
 		net_game_draw_color_sample(&sample, id);
 		name.left += 12;
-		name.right -= 24;
+		name.right -= 60;
 		net_game_copy_name(text, 17, net_game_get_name(id));
 		int color = id == net_get_my_id() ? color_15_brightwhite : color_7_lightgray;
 		show_text_with_color(&name, halign_left, valign_top, text, color);
+		points = line;
+		points.right -= 34;
 		snprintf(text, sizeof(text), "%d", scores[id]);
+		show_text_with_color(&points, halign_right, valign_top, text, color);
+		net_standing_type standing = {0};
+		net_get_standing(id, &standing);
+		snprintf(text, sizeof(text), "%d", standing.wins);
 		show_text_with_color(&line, halign_right, valign_top, text, color);
 	}
 	*drawn_rect = box;

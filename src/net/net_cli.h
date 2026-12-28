@@ -14,7 +14,9 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #define NET_NAME_SIZE 32      // including the terminating zero
 #define NET_ROOM_SIZE 48      // including the terminating zero
 #define NET_HOSTNAME_SIZE 128 // including the terminating zero
-#define NET_PATH_SIZE 200     // including the terminating zero
+#define NET_MAX_MAPS 32
+#define NET_MAP_LIST_SIZE 1000
+#define NET_PATH_SIZE 260     // including the terminating zero
 
 typedef enum net_mode_type {
 	NET_MODE_OFF,    // normal game, no network
@@ -79,7 +81,12 @@ typedef struct net_config_type {
 	int is_public;      // -public: 0 = the room doesn't appear in any list
 	// Only the host's choices count:
 	net_game_mode_type game_mode; // -mode
+	int votes;            // -votes: 0 = the players can't vote with !commands in the chat
 	int demos;            // -demos: 1 = the players may record the matches
+	// Deathmatch: these maps are played one after the other. Names of the folder "levels", or paths, or "all".
+	int map_count;
+	char maps[NET_MAX_MAPS][NET_PATH_SIZE]; // -map, once for each
+	char map_list[NET_MAP_LIST_SIZE];       // "maps" in netpop.cfg, only for the dedicated server
 	int arena;            // -arena: which sample arena is used in deathmatch without -levelset. 1 = big, 2 = small
 	int teams;            // -teams: 1 = red against blue. Only in deathmatch
 	int allow_spectators; // -allowspec: 0 = nobody can watch
@@ -89,10 +96,14 @@ typedef struct net_config_type {
 
 extern net_config_type net_config;
 
+// Changes a rule of the next match, with the name of its option without "-". "value" is a text. With apply = false it only checks it.
+typedef enum { NET_CHANGE_OK, NET_CHANGE_WRONG, NET_CHANGE_UNKNOWN } net_change_type;
+net_change_type net_match_change(const char* rule, const char* value, bool apply, char* error, int error_size);
+
 // Returns false if any rule is out of range.
 bool net_match_is_valid(const net_match_type* match);
 
-// netpop.cfg: the player's name and team, and the address of the master server. The options of the command line win.
+// netpop.cfg: the player's name and team, the address of the master server, the maps of the dedicated server... The options of the command line win.
 // Both close the file. It can be NULL.
 void net_config_load(FILE* file);
 bool net_config_save(FILE* file);

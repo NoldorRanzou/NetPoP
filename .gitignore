@@ -92,3 +92,4 @@ screenshots/
 
 # Packages made by tools/make_release.sh
 release/
+bans.txt

@@ -22,9 +22,15 @@ module.exports = function () {
             value: c => ['-team', c.value],
             choices: [{label: 'Auto', value: 'auto'}, {label: 'Red', value: 'red'}, {label: 'Blue', value: 'blue'}],
             dependsOn: {params: 'teams', show: c => !!c?.ParamEl?.teams}},
+        maps: {order: 17, modeSupport: multi, type: 'file', allowMultiple: true, for: 'host-only-shared', label: 'Maps', optional: true,
+            description: 'Level files that are played one after the other, in this order. Players receive them from the host. They replace "Arena" and "Levels"',
+            props: {filters: [{name: 'Level files', extensions: ['dat']}]},
+            value: c => ['-map', c.value]},
         arena: {order: 18, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Arena', optional: true,
-            description: 'Sample arena, if no other levels are chosen. Default: big',
-            value: c => ['-arena', c.value], choices: [{label: 'Big (up to 8 players)', value: '1'}, {label: 'Small (2 to 4 players)', value: '2'}]},
+            description: 'Which arena, if no other levels are chosen. With several, each match has a different one. Default: big',
+            value: c => c.value === 'cycle' ? ['-map', 'arena1', '-map', 'arena2'] : c.value === 'all' ? ['-map', 'all'] : ['-arena', c.value],
+            choices: [{label: 'Big (up to 8 players)', value: '1'}, {label: 'Small (2 to 4 players)', value: '2'},
+                {label: 'Both, one after the other', value: 'cycle'}, {label: 'All those in the "levels" folder', value: 'all'}]},
         kills: number(20, '-kills', 'Kills', 0, 99, 1, 'Kills of a player, or of a team, to win a match (0 = no limit). Default: 10'),
         minutes: number(21, '-minutes', 'Minutes', 0, 60, 1, 'Longest duration of a match (0 = no limit). Default: 10'),
         potions: {order: 22, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Potions', optional: true,
@@ -99,6 +105,10 @@ module.exports = function () {
                 demos: {order: 32, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Record Matches', optional: true,
                     description: 'The players may record the matches (demos) and watch them later with F3 on the title screen. Default: on',
                     value: c => ['-demos', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},
+
+                votes: {order: 33, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Votes', optional: true,
+                    description: 'The players may vote with commands in the chat: !map, !kick, !restart... !help shows them. Default: on',
+                    value: c => ['-votes', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},
 
                 ...(mode === 'deathmatch' ? matchParameters : {}),
 

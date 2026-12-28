@@ -574,6 +574,11 @@ static void draw_room_screen(void) {
 		if (!net_is_spectator(id)) net_game_draw_color_sample(&sample, id);
 		snprintf(text, sizeof(text), "%s%s", net_game_get_name(id), id == 0 && net_host_is_dedicated() ? " (server)" : net_is_spectator(id) ? " (watching)" : "");
 		draw_line(102, 300, y, halign_left, text, id == net_get_my_id() ? color_15_brightwhite : color_7_lightgray);
+		net_standing_type standing;
+		if (net_get_standing(id, &standing) && standing.wins > 0) {
+			snprintf(text, sizeof(text), "%d %s", standing.wins, standing.wins == 1 ? "WIN" : "WINS");
+			draw_line(102, 300, y, halign_right, text, color_14_brightyellow);
+		}
 		y += 11;
 	}
 	if (net_has_teams()) draw_line(8, 312, 178, halign_center, "F7: CHANGE YOUR TEAM   Y: CHAT WITH YOUR TEAM", get_team_color(net_get_team(net_get_my_id())));

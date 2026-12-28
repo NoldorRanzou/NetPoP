@@ -4,13 +4,16 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 */
 #include "../common.h"
 #include "net.h"
+#include "net_ban.h"
 #include "net_cli.h"
 #include "net_coop.h"
 #include "net_demo.h"
 #include "net_dm.h"
 #include "net_game.h"
+#include "net_race.h"
 #include "net_spec.h"
 #include "net_update.h"
+#include "net_vote.h"
 
 #include <signal.h>
 #ifdef _WIN32
@@ -72,12 +75,16 @@ int net_game_filter_key(int key) {
 }
 
 // Next to the program.
-static bool get_config_path(char* path, int size) {
+static bool get_program_path(char* path, int size, const char* name) {
 	char* folder = SDL_GetBasePath();
 	if (folder == NULL) return false;
-	snprintf(path, size, "%snetpop.cfg", folder);
+	snprintf(path, size, "%s%s", folder, name);
 	SDL_free(folder);
 	return true;
+}
+
+static bool get_config_path(char* path, int size) {
+	return get_program_path(path, size, "netpop.cfg");
 }
 
 bool net_game_save_config(void) {
@@ -109,7 +116,12 @@ void net_game_parse_options(int* argc, char** argv) {
 	rename_old_files();
 	char error[256];
 	char path[POP_MAX_PATH];
-	if (get_config_path(path, sizeof(path))) net_config_load(fopen(path, "r"));
+	if (get_config_path(path, sizeof(path))) {
+		FILE* file = fopen(path, "r");
+		bool is_new_server = file == NULL && (net_config.server_program || (*argc > 1 && strcmp(argv[1], "-dedicated") == 0));
+		net_config_load(file);
+		if (is_new_server) net_config_save(fopen(path, "w")); // so that its owner sees what can be changed
+	}
 	if (!net_cli_parse(argc, argv, error, sizeof(error))) fail(error);
 	if (net_config.dedicated) prepare_server();
 }
@@ -210,6 +222,165 @@ static uint64_t pack_fixes(void) {
 	return bits;
 }
 
+// ---- Maps of a deathmatch, one after the other ----
+
+static char maps[128][NET_PATH_SIZE];
+static int map_count = 0;
+static int current_map = 0;
+static bool is_cycle = false; // each match has the next map. Otherwise, only if somebody chooses another one
+static int chosen_map = -1;
+
+static bool can_open(const char* path) {
+	FILE* file = fopen(path, "rb");
+	if (file != NULL) fclose(file);
+	return file != NULL;
+}
+
+// Without the folder and the extension.
+static void get_map_name(const char* path, char* name, int size) {
+	for (const char* c = path; *c != '\0'; ++c) {
+		if (*c == '/' || *c == '\\') path = c + 1;
+	}
+	snprintf(name, size, "%s", path);
+	char* dot = strrchr(name, '.');
+	if (dot != NULL && dot != name) *dot = '\0';
+}
+
+static void add_map(const char* path) {
+	if (map_count < COUNT(maps) && strlen(path) < NET_PATH_SIZE) strcpy(maps[map_count++], path);
+}
+
+static void add_all_maps(void) {
+	char folder[POP_MAX_PATH], path[POP_MAX_PATH + 300];
+	snprintf(folder, sizeof(folder), "%s", locate_file("levels"));
+	directory_listing_type* listing = create_directory_listing_and_find_first_file(folder, "dat");
+	if (listing == NULL) return;
+	do {
+		snprintf(path, sizeof(path), "%s/%s", folder, get_current_filename_from_directory_listing(listing));
+		add_map(path);
+	} while (find_next_file(listing));
+	close_directory_listing(listing);
+}
+
+// Finds the files of the maps that the host has chosen.
+static void find_maps(void) {
+	map_count = current_map = 0;
+	is_cycle = true;
+	for (int i = 0; i < net_config.map_count; ++i) {
+		const char* name = net_config.maps[i];
+		if (strcmp(name, "all") == 0) {
+			add_all_maps();
+			continue;
+		}
+		static const char* const places[] = {"levels/%s.dat", "levels/%s", "%s", "%s.dat"};
+		bool found = false;
+		for (int j = 0; j < COUNT(places) && !found; ++j) {
+			char path[POP_MAX_PATH];
+			snprintf(path, sizeof(path), places[j], name);
+			const char* located = locate_file(path);
+			found = can_open(located);
+			if (found) add_map(located);
+		}
+		if (!found) net_log("The map \"%s\" does not exist: ignored", name);
+	}
+}
+
+static bool has_first_level(const dat_type* dat) {
+	if (dat->handle == NULL || dat->dat_table == NULL) return false;
+	for (int i = 0; i < SDL_SwapLE16(dat->dat_table->res_count); ++i) {
+		if (SDL_SwapLE16(dat->dat_table->entries[i].id) == FIRST_LEVEL_RESOURCE + 1) return true;
+	}
+	return false;
+}
+
+// Reads the first map that works, starting with number "index". The others are forgotten.
+static bool open_map(int index) {
+	while (map_count > 0) {
+		index %= map_count;
+		dat_type* original = open_dat("LEVELS.DAT", 0);
+		dat_type* map = open_dat(maps[index], 1);
+		bool ok = has_first_level(map);
+		if (ok) read_levels();
+		close_dat(map);
+		close_dat(original);
+		if (ok) {
+			current_map = index;
+			snprintf(net_config.levelset_path, sizeof(net_config.levelset_path), "%s", maps[index]);
+			return true;
+		}
+		net_log("The map \"%s\" can't be used, because it has no level 1: ignored", maps[index]);
+		memmove(maps[index], maps[index + 1], (size_t)(map_count - index - 1) * sizeof(maps[0]));
+		--map_count;
+	}
+	return false;
+}
+
+static int get_next_map(void) {
+	return chosen_map >= 0 ? chosen_map : is_cycle ? (current_map + 1) % map_count : current_map;
+}
+
+static void announce_map(void) {
+	if (map_count < 2) return;
+	char name[NET_MAP_NAME_SIZE], next[NET_MAP_NAME_SIZE];
+	get_map_name(maps[current_map], name, sizeof(name));
+	get_map_name(maps[get_next_map()], next, sizeof(next));
+	net_set_map(name, next);
+}
+
+// Host: another match is about to start.
+static void go_to_next_map(void) {
+	static net_levels_type old;
+	if (net_config.mode != NET_MODE_HOST || map_count < 2) return;
+	int next = get_next_map();
+	chosen_map = -1;
+	if (next == current_map) return;
+	old = my_levels;
+	if (!open_map(next)) return;
+	net_levels_changed(&old);
+	announce_map();
+}
+
+// The host has chosen only one map: a vote can still change it.
+static void find_other_maps(void) {
+	is_cycle = false;
+	map_count = current_map = 0;
+	add_map(net_config.levelset_path);
+	add_all_maps();
+	for (int i = 1; i < map_count; ++i) { // it may be there twice
+		char first[NET_MAP_NAME_SIZE], name[NET_MAP_NAME_SIZE];
+		get_map_name(maps[0], first, sizeof(first));
+		get_map_name(maps[i], name, sizeof(name));
+		if (SDL_strcasecmp(first, name) != 0) continue;
+		memmove(maps[i], maps[i + 1], (size_t)(map_count - i - 1) * sizeof(maps[0]));
+		--map_count;
+		break;
+	}
+}
+
+int net_game_get_map_count(void) {
+	return map_count;
+}
+
+void net_game_get_map(int index, char* name, int size) {
+	get_map_name(maps[index], name, size);
+}
+
+void net_game_choose_map(int index) {
+	if (index < 0 || index >= map_count) return;
+	chosen_map = index;
+	announce_map();
+}
+
+static enum { DONT_RESTART, RESTART, RESTART_WITH_NEXT_MAP } wanted_restart = DONT_RESTART;
+
+void net_game_restart_match(bool next_map) {
+	wanted_restart = next_map ? RESTART_WITH_NEXT_MAP : RESTART; // done in net_game_check_race()
+}
+
+void net_game_stop_server(void) {
+	stop_wanted = 1;
+}
+
 static bool uses_default_arena = false;
 
 bool net_game_uses_sample_arena(void) {
@@ -224,6 +395,26 @@ static bool open_room(char* error, int error_size) {
 		uses_default_arena = true;
 		snprintf(net_config.levelset_path, sizeof(net_config.levelset_path), "%s", locate_file(net_config.arena == 2 ? "levels/arena2.dat" : "levels/arena1.dat"));
 	}
+	map_count = 0;
+	chosen_map = -1;
+	wanted_restart = DONT_RESTART;
+	if (net_config.mode == NET_MODE_HOST) {
+		char path[POP_MAX_PATH];
+		if (get_program_path(path, sizeof(path), "bans.txt")) net_ban_open(path);
+	}
+	if (net_config.mode == NET_MODE_HOST && net_config.game_mode == NET_GAME_DEATHMATCH && net_config.map_count > 0) {
+		uses_default_arena = true; // another room chooses its levels again
+		find_maps();
+		if (!open_map(0)) {
+			snprintf(error, error_size, "None of the chosen maps can be used. They must be files of the folder \"levels\", or complete paths.");
+			return false;
+		}
+		net_log("Levels fingerprint: %08X", my_levels.crc);
+		net_set_options(pack_fixes());
+		if (!net_start(&my_levels, error, error_size)) return false;
+		announce_map();
+		return true;
+	}
 	dat_type* original = open_dat("LEVELS.DAT", 0);
 	dat_type* levelset = net_game_open_levelset();
 	bool ok = levelset == NULL || has_any_level(levelset);
@@ -235,6 +426,7 @@ static bool open_room(char* error, int error_size) {
 	if (!ok || net_config.mode == NET_MODE_OFF) return ok;
 	net_log("Levels fingerprint: %08X", my_levels.crc);
 	net_set_options(pack_fixes());
+	if (net_config.mode == NET_MODE_HOST && net_config.game_mode == NET_GAME_DEATHMATCH) find_other_maps();
 	return net_start(&my_levels, error, error_size);
 }
 
@@ -243,6 +435,7 @@ void net_game_start(void) {
 	if (!open_room(error, sizeof(error))) fail(error);
 	atexit(net_shutdown);
 	net_demo_start();
+	if (net_config.dedicated) net_vote_open_console();
 	if (net_config.demo_path[0] != '\0' && !net_demo_play(net_config.demo_path, error, sizeof(error))) fail(error);
 	if (check_param("validate") == NULL) net_update_start();
 	// The server and the room list wait in the title.
@@ -270,6 +463,7 @@ bool net_game_join(int port, char* error, int error_size) {
 
 bool net_game_create_room(int mode, char* error, int error_size) {
 	net_game_leave_room();
+	net_config.map_count = 0;
 	net_config.mode = NET_MODE_HOST;
 	net_config.teams = mode == NET_ROOM_MODE_TEAMS;
 	net_config.game_mode = net_config.teams ? NET_GAME_DEATHMATCH : (net_game_mode_type)mode;
@@ -350,6 +544,7 @@ void net_game_update(void) {
 	bool changed = net_update();
 	update_options();
 	net_demo_update();
+	net_vote_update();
 	if (!changed || window_ == NULL) return;
 	char title[200];
 	snprintf(title, sizeof(title), "NetPoP - %s", net_get_status());
@@ -461,8 +656,20 @@ void net_game_check_race(void) {
 		prepare_start();
 		start_game(); // doesn't return. The title shows the list of replays
 	}
+	if (chosen_map >= 0 && net_config.mode == NET_MODE_HOST && !net_get_race(NULL)) go_to_next_map(); // nobody is playing: now
 	if (net_config.dedicated) manage_matches();
+	if (wanted_restart != DONT_RESTART) {
+		bool next_map = wanted_restart == RESTART_WITH_NEXT_MAP;
+		wanted_restart = DONT_RESTART;
+		if (net_config.mode == NET_MODE_HOST && net_get_race(NULL)) {
+			if (next_map) go_to_next_map();
+			start_level = custom->first_level;
+			prepare_start();
+			start_game(); // doesn't return
+		}
+	}
 	if (net_dm_active() && net_dm_take_restart()) {
+		go_to_next_map();
 		start_level = current_level;
 		prepare_start();
 		start_game(); // doesn't return
@@ -471,7 +678,7 @@ void net_game_check_race(void) {
 }
 
 bool net_game_may_start(void) {
-	if (net_config.dedicated) return false;
+	if (net_config.dedicated || !net_race_may_start()) return false;
 	if (net_config.mode != NET_MODE_CLIENT || net_get_my_id() < 0) return true; // outside a room you can play alone
 	if (net_get_race(NULL)) start_race_here(); // go back to a race that is still in progress
 	return false;

@@ -85,6 +85,14 @@ dat_type* net_game_open_levelset(void);
 // Returns true if a deathmatch here would use one of the sample arenas.
 bool net_game_uses_sample_arena(void);
 
+// Host, deathmatch: the maps that can be played. Without a cycle, the current one and those of the folder "levels".
+int net_game_get_map_count(void);
+void net_game_get_map(int index, char* name, int size);
+void net_game_choose_map(int index); // for the next match
+// Host: the match ends and another one starts, in a moment.
+void net_game_restart_match(bool next_map);
+void net_game_stop_server(void);
+
 // ---- Dedicated server ----
 
 // The keyboard of the server can only move the camera.
