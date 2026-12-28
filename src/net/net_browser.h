@@ -24,6 +24,8 @@ void net_browser_draw_name_box(rect_type* drawn_rect);
 // The chat message that is being typed, or NULL.
 const char* net_browser_get_chat(bool* to_team);
 bool net_browser_is_room_screen(void);
+// On the title: the key for a button of the gamepad (SDL_CONTROLLER_BUTTON_...), 0 if it does nothing, or -1 if it is for the game.
+int net_browser_get_pad_key(int button);
 bool net_browser_hides_chat(void);
 
 #endif

@@ -8,6 +8,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_demo.h"
 #include "net_dm.h"
 #include "net_game.h"
+#include "net_pad.h"
 #include "net_spec.h"
 
 #define LOST_FRAMES 36   // after this long without news from a player, watch somebody else
@@ -347,9 +348,9 @@ void net_spec_draw_label(rect_type* drawn_rect) {
 		snprintf(text, sizeof(text), "< %s >   %s", name, label);
 	} else if (target >= 0) {
 		net_game_copy_name(name, sizeof(name), net_game_get_name(target));
-		snprintf(text, sizeof(text), net_config.dedicated ? "WATCHING %s" : "< WATCHING %s >   F8: PLAY", name);
+		snprintf(text, sizeof(text), net_config.dedicated ? "WATCHING %s" : net_pad_is_used() ? "< WATCHING %s >   Y: PLAY" : "< WATCHING %s >   F8: PLAY", name);
 	} else {
-		snprintf(text, sizeof(text), "%s", net_config.dedicated ? "NOBODY IS PLAYING" : "NOBODY IS PLAYING   F8: PLAY");
+		snprintf(text, sizeof(text), "%s", net_config.dedicated ? "NOBODY IS PLAYING" : net_pad_is_used() ? "NOBODY IS PLAYING   Y: PLAY" : "NOBODY IS PLAYING   F8: PLAY");
 	}
 	int width = get_line_width(text, (int)strlen(text));
 	rect_type box = {0, 0, 11, (short)MIN(width + 18, 320)};

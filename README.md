@@ -200,7 +200,8 @@ The keyboard controls can be redefined in the pause menu.
 * A: down
 * Y: up
 * X or triggers: Shift
-* Start or Back: Display in-game menu.
+* Start or Back: Display in-game menu. In a room, holding Back shows the score.
+* On the title screen: Back opens the list of rooms, and Y the replays.
 
 If SDLPoP does not work correctly with your gamepad, it might help if you download gamecontrollerdb.txt and configure SDLPoP to use it. See `NetPoP.ini` for details.
 

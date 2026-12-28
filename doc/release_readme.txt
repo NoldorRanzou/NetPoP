@@ -98,6 +98,34 @@ original game (Settings > Gameplay) are those of whoever has created the room, a
 MODS settings are not used. Choose them before creating it: they are hidden in a room.
 
 
+GAMEPAD
+-------
+The buttons have the names of an Xbox gamepad. With others, use the ones in the same place.
+
+D-pad            run, jump, climb, crouch. The left stick only runs
+Y                jump, climb; with the sword: block
+A                crouch; with the sword: put it away
+X, LT or RT      the same as Shift
+Start            menu
+Back             in a room, while you hold it: score, places and matches won
+
+On the title screen:
+Back             list of rooms (F2)
+Y                replays (F3)
+Start            start the match, if you are the host
+LB               change your team, in Team Deathmatch
+
+In the lists, the D-pad or the left stick choose, A accepts, and B goes back. The buttons for
+the rest are at the bottom of each screen. To write your name or an address: up and down
+change the letter, right adds another one, and left deletes it.
+
+Watching a match: left and right change the player, and Y is to play.
+Watching a replay: up and down go forward or back, LB and RB change the speed, A stops it,
+Y is the automatic camera, X hides the line at the top, and B goes back to the list.
+
+The chat and the votes need the keyboard.
+
+
 VOTES
 -----
 The players of a room can vote. Press T, write one of these and press ENTER:

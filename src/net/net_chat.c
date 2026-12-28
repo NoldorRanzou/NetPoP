@@ -11,6 +11,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_cli.h"
 #include "net_dm.h"
 #include "net_game.h"
+#include "net_pad.h"
 
 #define LINE_COUNT 6
 #define LINE_HEIGHT 8
@@ -67,7 +68,8 @@ static void add_notice(const net_notice_type* notice) {
 			if (net_is_playing_demo()) {
 				snprintf(text, sizeof(text), "REPLAY OF %s", notice->text);
 				add_text(text, color, NO_SAMPLE);
-				snprintf(text, sizeof(text), "DOWN, UP: 10 SECONDS   SPACE: STOP   F, S: FASTER, SLOWER   LEFT, RIGHT: PLAYER   C: AUTOMATIC CAMERA   ESC: EXIT");
+				if (net_pad_is_used()) snprintf(text, sizeof(text), "DOWN, UP: 10 SECONDS   A: STOP   RB, LB: FASTER, SLOWER   LEFT, RIGHT: PLAYER   Y: AUTOMATIC CAMERA   B: EXIT");
+				else snprintf(text, sizeof(text), "DOWN, UP: 10 SECONDS   SPACE: STOP   F, S: FASTER, SLOWER   LEFT, RIGHT: PLAYER   C: AUTOMATIC CAMERA   ESC: EXIT");
 				break;
 			}
 			snprintf(text, sizeof(text), "WELCOME TO %s", notice->text);
