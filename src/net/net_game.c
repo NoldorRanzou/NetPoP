@@ -50,6 +50,7 @@ static void prepare_server(void) {
 		freopen("CONOUT$", "w", stdout);
 		freopen("CONOUT$", "w", stderr);
 	}
+	SetConsoleOutputCP(CP_UTF8); // names and chat
 	signal(SIGBREAK, on_stop_signal); // the console was closed
 #endif
 	signal(SIGINT, on_stop_signal);
@@ -177,6 +178,16 @@ bool net_game_skips_info(void) {
 	return net_game_is_online() || net_config.show_rooms;
 }
 
+// The host's fixes, one bit for each.
+static uint64_t pack_fixes(void) {
+	uint64_t bits = 0;
+	if (!use_fixes_and_enhancements) return 0;
+	for (size_t i = 0; i < MIN(sizeof(fixes_saved), 64); ++i) {
+		if (((const byte*)&fixes_saved)[i]) bits |= (uint64_t)1 << i;
+	}
+	return bits;
+}
+
 // Reads the levels again, because the default ones depend on the mode.
 static bool open_room(char* error, int error_size) {
 	static bool uses_default_arena = false;
@@ -195,7 +206,8 @@ static bool open_room(char* error, int error_size) {
 	close_dat(original);
 
 	if (!ok || net_config.mode == NET_MODE_OFF) return ok;
-	printf("[net] Levels fingerprint: %08X\n", my_levels.crc);
+	net_log("Levels fingerprint: %08X", my_levels.crc);
+	net_set_options(pack_fixes());
 	return net_start(&my_levels, error, error_size);
 }
 
@@ -241,13 +253,62 @@ bool net_game_create_room(int mode, char* error, int error_size) {
 	return false;
 }
 
+// ---- Options ----
+
+sbyte net_game_is_offline = 1;
+
+// In a room, everybody uses the fixes of the host and the original values of everything else.
+// The options of the player don't change: they come back when leaving the room.
+static void update_options(void) {
+	static fixes_options_type room_fixes;
+	bool offline = net_get_my_id() < 0;
+	if (!offline) {
+		uint64_t bits = net_get_options();
+		for (size_t i = 0; i < MIN(sizeof(room_fixes), 64); ++i) ((byte*)&room_fixes)[i] = (bits >> i) & 1;
+		fixes = &room_fixes;
+		custom = &custom_defaults;
+	} else if (!net_game_is_offline) {
+		turn_fixes_and_enhancements_on_off(use_fixes_and_enhancements);
+		turn_custom_options_on_off(use_custom_options);
+	}
+	net_game_is_offline = offline;
+}
+
+bool net_game_cheats_enabled(void) {
+	return cheats_enabled && net_get_my_id() < 0;
+}
+
+bool net_game_uses_copyprot(void) {
+	return enable_copyprot && net_get_my_id() < 0;
+}
+
+bool net_game_blocks_key(int key) {
+	if (net_get_my_id() < 0) return false;
+	switch (key & ~WITH_SHIFT) {
+		case SDL_SCANCODE_L:
+			if (!(key & WITH_SHIFT)) return false;
+			break;
+		case SDL_SCANCODE_G | WITH_CTRL: // in co-op, it is useful to go on another day
+			if (net_shares_level() && !net_is_deathmatch()) return false;
+			break;
+		case SDL_SCANCODE_TAB: // the title: play a recording
+			return start_level < 0;
+		case SDL_SCANCODE_TAB | WITH_CTRL:
+			break;
+		default:
+			return false;
+	}
+	if (start_level >= 0) net_game_show_message("", "NOT AVAILABLE ONLINE");
+	return true;
+}
+
 static net_state_type last_state;
 static Uint32 last_state_time;
 static bool is_stopped = false; // this game or another one is paused
 
 void net_game_update(void) {
 	if (stop_wanted) {
-		printf("[net] Closing the server\n");
+		net_log("Closing the server");
 		quit(0);
 	}
 	// While the game is stopped, show the others that we are still here.
@@ -255,7 +316,9 @@ void net_game_update(void) {
 		last_state_time = SDL_GetTicks();
 		net_send_state(&last_state);
 	}
-	if (!net_update() || window_ == NULL) return;
+	bool changed = net_update();
+	update_options();
+	if (!changed || window_ == NULL) return;
 	char title[200];
 	snprintf(title, sizeof(title), "NetPoP - %s", net_get_status());
 	SDL_SetWindowTitle(window_, title);
@@ -300,7 +363,7 @@ static bool has_passed(Uint32* since, int seconds) {
 
 void net_game_end_match(int next_delay) {
 	if (!net_config.dedicated) return;
-	printf("[net] The match has ended\n");
+	net_log("The match has ended");
 	start_delay = next_delay;
 	net_end_race();
 	start_level = -1;
@@ -324,7 +387,7 @@ static void manage_matches(void) {
 		ready_since = 0;
 		return;
 	}
-	if (ready_since == 0) printf("[net] The match starts in %d seconds\n", start_delay);
+	if (ready_since == 0) net_log("The match starts in %d seconds", start_delay);
 	if (!has_passed(&ready_since, start_delay)) return;
 	start_delay = START_DELAY;
 	start_level = custom->first_level;
@@ -384,8 +447,8 @@ void net_game_level_finished(int level) {
 
 // The game font only has English characters: replace accented letters with plain ones.
 void net_game_copy_name(char* dst, int size, const char* src) {
-	static const char from[] = "áéíóúüñÁÉÍÓÚÜÑ"; // two bytes each
-	static const char to[] = "aeiouunAEIOUUN";
+	static const char from[] = "áéíóúüñÁÉÍÓÚÜÑ¿¡"; // two bytes each
+	static const char to[] = "aeiouunAEIOUUN?!";
 	int length = 0;
 	while (*src != '\0' && length < size - 1) {
 		byte c = (byte)*src;
@@ -422,15 +485,6 @@ void net_game_show_message(const char* name, const char* rest) {
 	text_time_remaining = 60;
 }
 
-static void show_rename(void) {
-	int id;
-	char old_name[NET_NAME_SIZE], name[17], text[32];
-	if (!net_take_rename(&id, old_name)) return;
-	net_game_copy_name(name, sizeof(name), net_game_get_name(id));
-	snprintf(text, sizeof(text), " IS NOW %s", name);
-	net_game_show_message(old_name, text);
-}
-
 static void show_next_place(void) {
 	static int wait_ticks = 0;
 	if (wait_ticks > 0) {
@@ -456,7 +510,6 @@ void net_game_tick(void) {
 	if (net_config.mode == NET_MODE_OFF || current_level == 0) return;
 	static byte tick = 0;
 	bool coop = net_coop_active();
-	show_rename();
 	net_spec_tick();
 	if (coop) net_coop_tick();
 	if (net_spec_active()) {

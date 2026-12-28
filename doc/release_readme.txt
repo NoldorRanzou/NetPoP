@@ -66,11 +66,21 @@ Esc              menu
 Alt + Enter      full screen
 Ctrl + A         start the level again; in deathmatch, give up
 
-While playing online:
+In a room, also while playing:
+T                chat with everybody. ENTER sends it, ESC cancels it
+Y                chat only with your team. Spectators chat with each other
 F4               change your name
 F7               change your team, in Team Deathmatch
 F8               watch, or play again. While watching, Left and Right change the player
 Tab              score, in deathmatch
+
+The menu (Esc) stops the game for everybody in co-op, and only for you in the other
+modes. In deathmatch, the others can't see you or hurt you meanwhile, and you come back
+to the same place. But if somebody has just hit you, leaving counts as a death.
+
+In a room there are no cheats, quicksaves, recordings or fast forward. The fixes of the
+original game (Settings > Gameplay) are those of whoever has created the room, and the
+MODS settings are not used. Choose them before creating it: they are hidden in a room.
 
 
 OPTIONS
@@ -112,7 +122,8 @@ Rules of deathmatch, with the usual value in brackets:
 
 SERVERS
 -------
-NetPoP-Server.exe runs a room without playing. It starts the matches by itself:
+NetPoP-Server.exe runs a room without playing. It starts the matches by itself.
+Its window shows who comes and goes, the kills, the results and the chat, with the time:
 
     NetPoP-Server.exe -dedicated 27015 -mode deathmatch -room "My server"
 

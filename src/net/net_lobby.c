@@ -69,7 +69,7 @@ static void get_room_info(net_room_info_type* info) {
 static void say(int what, const char* text) {
 	if ((int)announcer.said == what) return;
 	announcer.said = what;
-	printf("[net] %s (master server %s)\n", text, net_config.master);
+	net_log("%s (master server %s)", text, net_config.master);
 	fflush(stdout);
 }
 

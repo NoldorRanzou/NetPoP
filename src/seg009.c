@@ -23,6 +23,7 @@ The authors of this program may be contacted at https://forum.princed.org
 #include "net/net_dm.h"
 #include "net/net_spec.h"
 #include "net/net_browser.h"
+#include "net/net_chat.h"
 #include <time.h>
 #include <errno.h>
 
@@ -2776,6 +2777,19 @@ void draw_overlay(void) {
 		SDL_BlitSurface(overlay_surface, &sdl_rect, merged_surface, &sdl_rect);
 		current_target_surface = saved_target_surface;
 	}
+	if (overlay != 2 && overlay != 7 && !net_browser_hides_chat()) { // NetPoP: the chat goes on top of any other overlay
+		surface_type* saved_target_surface = current_target_surface;
+		current_target_surface = overlay_surface;
+		rect_type drawn_rect;
+		if (net_chat_draw(&drawn_rect)) {
+			SDL_Rect sdl_rect;
+			rect_to_sdlrect(&drawn_rect, &sdl_rect);
+			if (!is_overlay_displayed) SDL_BlitSurface(onscreen_surface_, NULL, merged_surface, NULL);
+			SDL_BlitSurface(overlay_surface, &sdl_rect, merged_surface, &sdl_rect);
+			is_overlay_displayed = true;
+		}
+		current_target_surface = saved_target_surface;
+	}
 }
 
 void update_screen() {
@@ -3459,6 +3473,7 @@ void process_events() {
 				// Handle these separately, so they won't interrupt things that are usually interrupted by a keypress. (pause, cutscene)
 #ifdef USE_FAST_FORWARD
 				if (scancode == SDL_SCANCODE_GRAVE) {
+					if (net_get_my_id() >= 0) break; // NetPoP: everybody plays at the same speed
 					init_timer(BASE_FPS * FAST_FORWARD_RATIO); // fast-forward on
 					audio_speed = FAST_FORWARD_RATIO;
 					break;

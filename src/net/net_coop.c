@@ -596,6 +596,7 @@ static void go_to_next_level(int new_level, int player) {
 	} else if (is_sound_on) {
 		play_sound(current_level == custom->mirror_level ? sound_32_shadow_music : sound_41_end_level_music);
 	}
+	net_log("%s found the exit of level %d", net_get_player_name(player), current_level);
 	net_game_show_message(net_get_player_name(player), " FOUND THE EXIT");
 }
 

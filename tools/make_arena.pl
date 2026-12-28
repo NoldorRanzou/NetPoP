@@ -14,12 +14,24 @@ my @map = (
 #	 0         1         2         3
 #	 0123456789012345678901234567890123456789
 	'_t@__..h_p_t__D..__t_f__p..t__i___t__p__',
-	'_..t___p_t_..__t_G~__..t@___pd_..#BL_g_t',
-	'__t__h_..p__^_@t..__p_t_x__..t__p__..t@_',
-	't_..p__t_x__..t__oS__p..t~_p_#B#..__t_p_',
-	'@_t___..pd~_t_h@_..__t_p__..__t___@_..t_',
-	'__p_t_x__t___p__t_S_t__^_p@_t__C_h_t_p__',
+	'__..t__p_t__..t__G~___..t@_pd___..#BLg_t',
+	'__t__h..p___^_@t..__p_t_x_..t__p___..t@_',
+	't_..p__t_x__..t__oS__p..t~__p#B#..__t_p_',
+	'@_t___..pd_~th@_..___t__p_..__t___@_..t_',
+	'__p_t_x__t___p__t_S_t__^_p@_t__C_h_p_t__',
 );
+
+# Holes stay away from the sides of each room, so that nobody falls through one that couldn't be seen from the room
+# before, and pillars, walls, gates and chompers need a ceiling.
+sub is_hole { my ($x, $y) = @_; return $y >= 0 && substr($map[$y], $x, 1) =~ /[.~]/; }
+for my $y (0 .. 5) {
+	for my $x (0 .. 39) {
+		my $letter = substr($map[$y], $x, 1);
+		die "Hole at the side of a room: row $y, column $x\n" if $letter eq '.' && $x % 10 =~ /[0189]/;
+		die "Hole under another hole: row $y, column $x\n" if is_hole($x, $y) && is_hole($x, $y - 1);
+		die "No ceiling: row $y, column $x\n" if $letter =~ /[p#gC]/ && is_hole($x, $y - 1);
+	}
+}
 
 my %tile = (
 	'#' => [20, 0], '.' => [0, 0],  '_' => [1, 0],  't' => [19, 0], 'p' => [3, 0], 'd' => [14, 0], '^' => [2, 0],

@@ -154,11 +154,30 @@ static void spawn(bool full_health) {
 
 // ---- Match ----
 
+static bool is_in_room(int id) {
+	return id == net_get_my_id() || net_player_exists(id);
+}
+
+static bool is_playing(int id) {
+	return is_in_room(id) && !net_is_spectator(id);
+}
+
+static void log_scores(void) {
+	if (net_has_teams()) net_log("Red team: %d, blue team: %d", team_scores[0], team_scores[1]);
+	for (int id = 0; id < NET_MAX_PLAYERS; ++id) {
+		if (is_playing(id)) net_log("%s: %d", net_game_get_name(id), scores[id]);
+	}
+}
+
 static void end_match(int who) {
 	if (match_over) return;
 	match_over = true;
 	match_over_frames = 0;
 	winner = who;
+	if (who == NOBODY) net_log("The match ends in a draw");
+	else if (who >= NET_TEAM_WINNER) net_log("The %s team wins the match", who - NET_TEAM_WINNER == NET_TEAM_RED ? "red" : "blue");
+	else net_log("%s wins the match", net_game_get_name(who));
+	log_scores();
 	if (who == NOBODY) {
 		net_game_show_message("", "THE MATCH ENDS IN A DRAW");
 	} else if (who >= NET_TEAM_WINNER) {
@@ -177,14 +196,6 @@ static void host_end_match(int who) {
 
 static bool is_valid_winner(int who) {
 	return who < NET_MAX_PLAYERS || who == NET_TEAM_WINNER + NET_TEAM_RED || who == NET_TEAM_WINNER + NET_TEAM_BLUE;
-}
-
-static bool is_in_room(int id) {
-	return id == net_get_my_id() || net_player_exists(id);
-}
-
-static bool is_playing(int id) {
-	return is_in_room(id) && !net_is_spectator(id);
 }
 
 static void host_time_is_up(void) {
@@ -219,6 +230,7 @@ static void apply_death(int victim, int killer) {
 	net_game_copy_name(victim_name, sizeof(victim_name), net_game_get_name(victim));
 	if (killer < NET_MAX_PLAYERS && killer != victim && is_in_room(killer)) {
 		add_score(killer, 1);
+		net_log("%s killed %s (%d)", net_game_get_name(killer), net_game_get_name(victim), scores[killer]);
 		snprintf(text, sizeof(text), " KILLED %s", victim_name);
 		net_game_show_message(net_game_get_name(killer), text);
 		if (killer == net_get_my_id()) play_sound(sound_37_victory);
@@ -227,11 +239,9 @@ static void apply_death(int victim, int killer) {
 			if (net_has_teams() && team_scores[team - NET_TEAM_RED] >= rules.kills) host_end_match(NET_TEAM_WINNER + team);
 			if (!net_has_teams() && scores[killer] >= rules.kills) host_end_match(killer);
 		}
-	} else if (killer == CHANGED_TEAM && net_has_teams()) {
-		snprintf(text, sizeof(text), " IS NOW %s", net_dm_get_team_name(net_get_team(victim)));
-		net_game_show_message(net_game_get_name(victim), text);
-	} else {
+	} else if (killer != CHANGED_TEAM || !net_has_teams()) { // there is already a notice about the change of team
 		if (rules.suicide) add_score(victim, -1);
+		net_log("%s died alone (%d)", net_game_get_name(victim), scores[victim]);
 		net_game_show_message(net_game_get_name(victim), " DIED ALONE");
 	}
 }
@@ -596,7 +606,7 @@ void net_dm_give_up(void) {
 void net_dm_set_paused(bool paused) {
 	if (!net_dm_active()) return;
 	if (!paused) {
-		must_spawn = true;
+		if (died_while_away) must_spawn = true; // otherwise, go on in the same place
 	} else if (Kid.alive < 0 && attacked_frames > 0) {
 		report_my_death(); // pausing is not a way to escape
 		died_while_away = true;

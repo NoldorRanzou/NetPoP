@@ -55,7 +55,7 @@ void init_game(int level) {
 void play_level(int level_number) {
 	cutscene_ptr_type cutscene_func;
 #ifdef USE_COPYPROT
-	if (enable_copyprot && level_number == custom->copyprot_level) {
+	if (net_game_uses_copyprot() && level_number == custom->copyprot_level) {
 		level_number = 15;
 	}
 #endif
@@ -130,7 +130,7 @@ void play_level(int level_number) {
 		level_number = play_level_2();
 		// hacked...
 #ifdef USE_COPYPROT
-		if (enable_copyprot && level_number == custom->copyprot_level && !demo_mode) {
+		if (net_game_uses_copyprot() && level_number == custom->copyprot_level && !demo_mode) {
 			level_number = 15;
 		} else {
 			if (level_number == 16) {

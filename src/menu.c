@@ -19,6 +19,8 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_game.h"
+#include "net/net_dm.h"
 
 #ifdef USE_MENU
 
@@ -85,8 +87,8 @@ pause_menu_item_type pause_menu_items[] = {
 		// TODO: Add a cheats menu, where you can choose a cheat from a list?
 		/*{.id = PAUSE_MENU_CHEATS,        .text = "CHEATS", .required = &cheats_enabled},*/
 #ifdef USE_QUICKSAVE // TODO: If quicksave is disabled, show regular save/load instead?
-		{.id = PAUSE_MENU_SAVE_GAME,     .text = "QUICKSAVE (F6)"},
-		{.id = PAUSE_MENU_LOAD_GAME,     .text = "QUICKLOAD (F9)"},
+		{.id = PAUSE_MENU_SAVE_GAME,     .text = "QUICKSAVE (F6)", .required = &net_game_is_offline},
+		{.id = PAUSE_MENU_LOAD_GAME,     .text = "QUICKLOAD (F9)", .required = &net_game_is_offline},
 #endif
 		{.id = PAUSE_MENU_RESTART_LEVEL, .text = "RESTART LEVEL"},
 		{.id = PAUSE_MENU_SETTINGS,      .text = "SETTINGS"},
@@ -113,9 +115,9 @@ enum menu_dialog_ids {
 
 pause_menu_item_type settings_menu_items[] = {
 		{.id = SETTINGS_MENU_GENERAL, .text = "GENERAL"},
-		{.id = SETTINGS_MENU_GAMEPLAY, .text = "GAMEPLAY"},
+		{.id = SETTINGS_MENU_GAMEPLAY, .text = "GAMEPLAY", .required = &net_game_is_offline},
 		{.id = SETTINGS_MENU_VISUALS, .text = "VISUALS"},
-		{.id = SETTINGS_MENU_MODS, .text = "MODS"},
+		{.id = SETTINGS_MENU_MODS, .text = "MODS", .required = &net_game_is_offline},
 		{.id = SETTINGS_MENU_CONTROLS, .text = "CONTROLS"},
 		{.id = SETTINGS_MENU_BACK, .text = "BACK"},
 };
@@ -1288,7 +1290,7 @@ void pause_menu_clicked(pause_menu_item_type* item) {
 			break;
 		case PAUSE_MENU_QUIT_GAME:
 			current_dialog_box = DIALOG_CONFIRM_QUIT;
-			current_dialog_text = "Quit SDLPoP?";
+			current_dialog_text = "Quit NetPoP?";
 			break;
 		case SETTINGS_MENU_GENERAL:
 		case SETTINGS_MENU_GAMEPLAY:
@@ -1354,7 +1356,10 @@ void draw_pause_menu_item(pause_menu_item_type* item, rect_type* parent, int* y_
 		}
 
 	}
-	show_text_with_color(&text_rect, halign_center, valign_top, item->text, text_color);
+	const char* text = item->text;
+	if (item->id == PAUSE_MENU_RESTART_LEVEL && net_dm_active()) text = "GIVE UP"; // NetPoP
+	if (item->id == PAUSE_MENU_RESTART_GAME && !net_game_is_offline) text = "BACK TO THE TITLE"; // NetPoP
+	show_text_with_color(&text_rect, halign_center, valign_top, text, text_color);
 	*y_offset += 13;
 
 }

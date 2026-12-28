@@ -19,6 +19,7 @@ The authors of this program may be contacted at https://forum.princed.org
 */
 
 #include "common.h"
+#include "net/net_game.h"
 
 #ifdef USE_SCREENSHOT
 
@@ -473,7 +474,7 @@ void save_level_screenshot(bool want_extras) {
 	// TODO: Disable in the intro or if a cutscene is active?
 
 	// Restrict this to cheat mode. After all, it's like using H/J/U/N or opening the level in an editor.
-	if (!cheats_enabled) return;
+	if (!net_game_cheats_enabled()) return;
 
 	upside_down = 0;
 

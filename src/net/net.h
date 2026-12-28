@@ -10,7 +10,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 
 #include "net_cli.h"
 
-#define NET_PROTOCOL_VERSION 10 // must change when the messages do
+#define NET_PROTOCOL_VERSION 11 // must change when the messages do
 #define NET_MAX_PLAYERS 13 // seats in a room: 8 players, 4 spectators and the dedicated server
 #define NET_MAX_PLAYING 8
 #define NET_MAX_COOP_PLAYERS 4
@@ -81,6 +81,30 @@ typedef struct net_race_type {
 	net_match_type match; // only used in deathmatch
 } net_race_type;
 
+// Something to tell the player: who comes and goes, and the chat.
+#define NET_CHAT_SIZE 96 // bytes, with the final zero
+typedef enum net_notice_kind_type {
+	NET_NOTICE_WELCOME,  // we have entered the room called "text"
+	NET_NOTICE_CLOSED,   // the room no longer exists for us
+	NET_NOTICE_JOINED,
+	NET_NOTICE_LEFT,
+	NET_NOTICE_LOST,     // left without saying goodbye
+	NET_NOTICE_WATCHES,
+	NET_NOTICE_PLAYS,
+	NET_NOTICE_RENAMED,  // "text" is the new name
+	NET_NOTICE_TEAM,
+	NET_NOTICE_CHAT,
+	NET_NOTICE_TEAM_CHAT,
+} net_notice_kind_type;
+typedef struct net_notice_type {
+	net_notice_kind_type kind;
+	int id; // of the player. They may have left already
+	int team;
+	bool spectator;
+	char name[NET_NAME_SIZE];
+	char text[NET_CHAT_SIZE];
+} net_notice_type;
+
 typedef struct net_place_type {
 	char name[32];
 	uint8_t level;
@@ -90,6 +114,13 @@ typedef struct net_place_type {
 // Opens the room or starts connecting, depending on net_config. Doesn't wait for the connection to complete.
 // The levels must remain in memory.
 bool net_start(const net_levels_type* levels, char* error, int error_size);
+
+// The gameplay options of the host, one bit for each. They count for the whole room.
+void net_set_options(uint64_t options); // before net_start()
+uint64_t net_get_options(void);
+
+// Prints an event in the console. A dedicated server also writes the time.
+void net_log(const char* format, ...);
 
 // Client: copies a level sent by the host. Returns its size, or 0 if we must use our own levels.
 int net_get_host_level(int index, uint8_t* data);
@@ -128,8 +159,13 @@ const char* net_get_player_name(int id);
 
 // Changes the name of the local player to the one in net_config, and tells the others.
 void net_update_my_name(void);
-// Returns true once when somebody has changed their name, also the local player.
-bool net_take_rename(int* id, char old_name[NET_NAME_SIZE]);
+
+// Returns the oldest notice that was not used yet. Returns false if there is none.
+bool net_take_notice(net_notice_type* notice);
+
+// Sends a message to everybody or only to the own team. Spectators are a team of their own.
+// Returns false if there were too many in a short time.
+bool net_send_chat(bool to_team, const char* text);
 
 // Returns true if there is another player with that number, even if we don't know where they are.
 bool net_player_exists(int id);

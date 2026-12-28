@@ -266,7 +266,7 @@ int quick_process(process_func_type process_func) {
 	// level
 #ifdef USE_DEBUG_CHEATS
 	// Don't load the level if the user holds either Shift key while pressing F9.
-	if (debug_cheats_enabled && (key_states[SDL_SCANCODE_LSHIFT] & KEYSTATE_HELD || key_states[SDL_SCANCODE_RSHIFT] & KEYSTATE_HELD)) {
+	if (debug_cheats_enabled && net_game_cheats_enabled() && (key_states[SDL_SCANCODE_LSHIFT] & KEYSTATE_HELD || key_states[SDL_SCANCODE_RSHIFT] & KEYSTATE_HELD)) {
 		fseek(quick_fp, sizeof(level), SEEK_CUR);
 	} else
 #endif
@@ -559,7 +559,7 @@ int process_key() {
 	if (key == key_esc) key = SDL_SCANCODE_ESCAPE; else
 	/*nothing*/;
 
-	if (start_level < 0 && net_browser_key(key)) return 0; // NetPoP
+	if (start_level < 0 && (net_browser_key(key) || net_game_blocks_key(key))) return 0; // NetPoP
 	if (start_level < 0 && (key || control_shift) && !net_game_may_start()) return 0; // NetPoP
 	if (start_level < 0) {
 		if (key || control_shift) {
@@ -599,6 +599,7 @@ int process_key() {
 	else if (replaying) key_press_while_replaying(&key);
 #endif
 	if (key == 0) return 0;
+	if (net_game_blocks_key(key)) return 0; // NetPoP
 	if (net_browser_game_key(key) || net_dm_key(key) || net_spec_key(key)) return 1; // NetPoP
 	if (is_keyboard_mode) clear_kbd_buf();
 
@@ -694,7 +695,7 @@ int process_key() {
 		}
 		break;
 		case SDL_SCANCODE_L | WITH_SHIFT: // Shift+L
-			if (current_level < custom->shift_L_allowed_until_level /* 4 */ || cheats_enabled) {
+			if (current_level < custom->shift_L_allowed_until_level /* 4 */ || net_game_cheats_enabled()) {
 				// if Shift is not released within the delay, the cutscene is skipped
 				Uint32 delay = 250;
 				key_states[SDL_SCANCODE_LSHIFT] = 0;
@@ -708,16 +709,16 @@ int process_key() {
 				if (current_level == 14) {
 					next_level = 1;
 				} else {
-					if (current_level == 15 && cheats_enabled) {
+					if (current_level == 15 && net_game_cheats_enabled()) {
 #ifdef USE_COPYPROT
-						if (enable_copyprot) {
+						if (net_game_uses_copyprot()) {
 							next_level = custom->copyprot_level;
 							custom->copyprot_level = -1;
 						}
 #endif
 					} else {
 						next_level = current_level + 1;
-						if (!cheats_enabled && rem_min > custom->shift_L_reduced_minutes /* 15 */) {
+						if (!net_game_cheats_enabled() && rem_min > custom->shift_L_reduced_minutes /* 15 */) {
 							rem_min = custom->shift_L_reduced_minutes; // 15
 							rem_tick = custom->shift_L_reduced_ticks; // 719
 						}
@@ -748,7 +749,7 @@ int process_key() {
 #endif // USE_REPLAY
 #endif // USE_QUICKSAVE
 	}
-	if (cheats_enabled) {
+	if (net_game_cheats_enabled()) {
 		switch (key) {
 			case SDL_SCANCODE_C: // c
 				snprintf(sprintf_temp, sizeof(sprintf_temp), "S%d L%d R%d A%d B%d", drawn_room, room_L, room_R, room_A, room_B);
@@ -1841,7 +1842,7 @@ void read_keyb_control() {
 		control_shift = CONTROL_RELEASED;
 
 	#ifdef USE_DEBUG_CHEATS
-	if (cheats_enabled && debug_cheats_enabled) {
+	if (net_game_cheats_enabled() && debug_cheats_enabled) {
 		if (key_states[SDL_SCANCODE_RIGHTBRACKET] & key_state) ++Char.x;
 		else if (key_states[SDL_SCANCODE_LEFTBRACKET] & key_state) --Char.x;
 	}
@@ -2225,7 +2226,7 @@ short load_game() {
 		if (fread(&start_level, 1, 2, handle) != 2) goto error;
 		if (fread(&hitp_beg_lev, 1, 2, handle) != 2) goto error;
 #ifdef USE_COPYPROT
-		if (enable_copyprot && custom->copyprot_level > 0) {
+		if (net_game_uses_copyprot() && custom->copyprot_level > 0) {
 			custom->copyprot_level = start_level;
 		}
 #endif

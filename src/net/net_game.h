@@ -68,6 +68,13 @@ void net_game_draw_color_sample(const rect_type* rect, int player);
 // Shows a notice in the bottom line. The name is shortened if it doesn't fit.
 void net_game_show_message(const char* name, const char* text);
 
+// Cheats and the options that change the game only exist outside a room.
+bool net_game_cheats_enabled(void);
+bool net_game_uses_copyprot(void);
+extern sbyte net_game_is_offline; // for the menu, which hides some items
+// Returns true if the key does nothing in a room.
+bool net_game_blocks_key(int key);
+
 // Opens the -levelset file, or returns NULL if that option was not used.
 // It must be opened after LEVELS.DAT: the last one opened takes precedence,
 // and any levels it lacks are taken from the original ones.

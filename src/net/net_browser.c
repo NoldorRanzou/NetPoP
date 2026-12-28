@@ -5,6 +5,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "../common.h"
 #include "net.h"
 #include "net_browser.h"
+#include "net_chat.h"
 #include "net_cli.h"
 #include "net_dm.h"
 #include "net_game.h"
@@ -22,10 +23,11 @@ static uint32_t selected_id;
 static int selected = 0;
 static int first_visible = 0;
 static int new_mode = NET_GAME_RACE;
-static char typed[64];
+static char typed[128];
 static char message[256] = "";
 static Uint32 close_time = 0;
-static bool is_renaming = false; // while playing
+static enum { NO_BOX, NAME_BOX, CHAT_BOX, TEAM_CHAT_BOX } box = NO_BOX; // for typing without stopping the game
+static int opening_key = 0; // the key that has opened the box may still be held down
 static bool ignore_repeats = false;
 
 static const char* const mode_names[] = {"RACE", "CO-OP", "DEATHMATCH", "TEAM DM"}; // the last one is NET_ROOM_MODE_TEAMS
@@ -121,6 +123,27 @@ static void start_typing(int new_screen, const char* text) {
 	SDL_StartTextInput();
 }
 
+static bool is_control(int key) {
+	const int controls[] = {key_left, key_right, key_up, key_down, key_jump_left, key_jump_right, key_action, key_enter, key_esc};
+	for (int i = 0; i < COUNT(controls); ++i) {
+		if (controls[i] == key) return true;
+	}
+	return false;
+}
+
+static void open_box(int new_box, int key, const char* text) {
+	start_typing(screen, text);
+	box = new_box;
+	opening_key = key;
+}
+
+// T: chat. Y: only for the team, or between spectators.
+static bool chat_key(int key) {
+	if ((key != SDL_SCANCODE_T && key != SDL_SCANCODE_Y) || net_config.dedicated || net_get_my_id() < 0 || is_control(key)) return false;
+	open_box(key == SDL_SCANCODE_Y && (net_has_teams() || net_is_spectator(net_get_my_id())) ? TEAM_CHAT_BOX : CHAT_BOX, key, "");
+	return true;
+}
+
 static void edit_text(int key, char letter, int max_length, bool allow_spaces) {
 	int length = (int)strlen(typed);
 	if (key == SDL_SCANCODE_BACKSPACE) {
@@ -156,7 +179,7 @@ static void type_key(int key, char letter) {
 			leave_name_screen(accept_name() ? "" : "Could not save the name in netpop.cfg");
 		}
 	} else {
-		edit_text(key, letter, screen == EDIT_NAME ? 16 : (int)sizeof(typed) - 1, screen == EDIT_NAME);
+		edit_text(key, letter, screen == EDIT_NAME ? 16 : 63, screen == EDIT_NAME);
 	}
 }
 
@@ -204,8 +227,8 @@ static void handle_key(int key, char letter) {
 			}
 			break;
 		case IN_ROOM:
-			if (key == SDL_SCANCODE_T) {
-				net_dm_key(SDL_SCANCODE_F7);
+			if (chat_key(key) || net_dm_key(key)) {
+				break;
 			} else if (key == SDL_SCANCODE_N) {
 				start_typing(EDIT_NAME, net_config.player_name);
 			} else if (key == SDL_SCANCODE_L) {
@@ -243,7 +266,7 @@ static void update(void) {
 
 void net_browser_title_started(void) {
 	is_title = true;
-	is_renaming = false;
+	if (box == NAME_BOX) box = NO_BOX;
 	if (net_config.show_rooms) {
 		net_config.show_rooms = false;
 		open_browser();
@@ -259,6 +282,7 @@ bool net_browser_key(int key) {
 	}
 	char letter = last_text_input;
 	last_text_input = 0;
+	if (box != NO_BOX) key = letter = 0; // these are for the box
 	if (screen != CLOSED) {
 		if (key != 0 || letter != 0) handle_key(key & ~WITH_SHIFT, letter);
 		update();
@@ -276,7 +300,7 @@ bool net_browser_key(int key) {
 		open_browser();
 		return true;
 	}
-	return net_dm_key(key);
+	return box != NO_BOX || chat_key(key) || net_dm_key(key);
 }
 
 // ---- Drawing ----
@@ -370,7 +394,7 @@ static void draw_list(void) {
 }
 
 static void draw_typing(const char* title, const char* help) {
-	char text[80];
+	char text[sizeof(typed) + 1];
 	draw_line(8, 312, 60, halign_center, title, color_14_brightyellow);
 	snprintf(text, sizeof(text), "%s_", typed);
 	draw_line(8, 312, 84, halign_center, text, color_15_brightwhite);
@@ -410,54 +434,89 @@ static void draw_room_screen(void) {
 		draw_line(102, 300, y, halign_left, text, id == net_get_my_id() ? color_15_brightwhite : color_7_lightgray);
 		y += 11;
 	}
-	if (net_has_teams()) draw_line(8, 312, 178, halign_center, "T: CHANGE YOUR TEAM", get_team_color(net_get_team(net_get_my_id())));
-	draw_line(8, 312, 190, halign_center, "ENTER: BACK   N: YOUR NAME   L: LEAVE THE ROOM", color_14_brightyellow);
+	if (net_has_teams()) draw_line(8, 312, 178, halign_center, "F7: CHANGE YOUR TEAM   Y: CHAT WITH YOUR TEAM", get_team_color(net_get_team(net_get_my_id())));
+	draw_line(8, 312, 190, halign_center, "ENTER: BACK   T: CHAT   N: YOUR NAME   L: LEAVE", color_14_brightyellow);
 }
 
 bool net_browser_game_key(int key) {
-	if (key != SDL_SCANCODE_F4 || is_renaming || is_paused || is_cutscene || is_ending_sequence) return false;
-	if (net_config.dedicated || net_get_my_id() < 0) return false;
-	start_typing(CLOSED, net_config.player_name);
-	is_renaming = true;
+	if (box != NO_BOX || is_paused || is_cutscene || is_ending_sequence) return false;
+	if (chat_key(key)) return true;
+	if (key != SDL_SCANCODE_F4 || net_config.dedicated || net_get_my_id() < 0) return false;
+	open_box(NAME_BOX, key, net_config.player_name);
 	return true;
 }
 
+static void type_text(const char* text) {
+	int max_length = box == NAME_BOX ? 16 : NET_CHAT_SIZE - 1;
+	if (opening_key != 0 && text[1] == '\0' && SDL_GetScancodeFromKey(tolower((byte)text[0])) == (SDL_Scancode)opening_key) return;
+	if (typed[0] == '\0' && text[0] == ' ') return;
+	if ((byte)text[0] < ' ' || strlen(typed) + strlen(text) > (size_t)max_length) return;
+	strcat(typed, text); // there may be letters of several bytes
+}
+
+// Returns false if the box must stay open.
+static bool accept_box(void) {
+	if (box == NAME_BOX) {
+		if (!accept_name()) net_game_show_message("", "COULD NOT SAVE THE NAME");
+		return true;
+	}
+	if (net_send_chat(box == TEAM_CHAT_BOX, typed)) return true;
+	net_chat_add("TOO MANY MESSAGES: WAIT A MOMENT", color_12_brightred);
+	return false;
+}
+
 bool net_browser_event(const SDL_Event* event) {
+	if (event->type == SDL_KEYUP && event->key.keysym.scancode == (SDL_Scancode)opening_key) opening_key = 0;
 	if (event->type == SDL_KEYDOWN && ignore_repeats) { // the key that has closed the box may still be held down
 		if (event->key.repeat) return true;
 		ignore_repeats = false;
 	}
-	if (!is_renaming) return false;
+	if (box != NO_BOX && net_get_my_id() < 0) box = NO_BOX; // the room has closed
+	if (box == NO_BOX) return false;
 	if (event->type == SDL_TEXTINPUT) {
-		for (const char* letter = event->text.text; *letter != '\0'; ++letter) edit_text(0, *letter, 16, true);
+		type_text(event->text.text);
 		return true;
 	}
 	if (event->type != SDL_KEYDOWN) return false;
 	int key = event->key.keysym.scancode;
 	if (key == SDL_SCANCODE_F12) return false; // screenshot
 	if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_ESCAPE) {
-		if (key != SDL_SCANCODE_ESCAPE && !accept_name()) net_game_show_message("", "COULD NOT SAVE THE NAME");
-		is_renaming = false;
-		ignore_repeats = true;
+		if (!event->key.repeat && (key == SDL_SCANCODE_ESCAPE || accept_box())) {
+			box = NO_BOX;
+			ignore_repeats = true;
+		}
 	} else {
-		edit_text(key, 0, 16, true);
+		edit_text(key, 0, 0, true);
 	}
 	return true;
 }
 
 bool net_browser_shows_name_box(void) {
-	return is_renaming;
+	return box == NAME_BOX;
+}
+
+const char* net_browser_get_chat(bool* to_team) {
+	*to_team = box == TEAM_CHAT_BOX;
+	return box == CHAT_BOX || box == TEAM_CHAT_BOX ? typed : NULL;
+}
+
+bool net_browser_is_room_screen(void) {
+	return is_title && screen == IN_ROOM;
+}
+
+bool net_browser_hides_chat(void) {
+	return is_title && screen != CLOSED && screen != IN_ROOM;
 }
 
 void net_browser_draw_name_box(rect_type* drawn_rect) {
-	char text[80];
-	const rect_type box = {0, 40, 38, 280};
-	draw_rect_with_alpha(&box, color_0_black, 208);
+	char text[sizeof(typed) + 1];
+	const rect_type area = {0, 40, 38, 280};
+	draw_rect_with_alpha(&area, color_0_black, 208);
 	draw_line(44, 276, 3, halign_center, "YOUR NAME", color_14_brightyellow);
 	snprintf(text, sizeof(text), "%s_", typed);
 	draw_line(44, 276, 14, halign_center, text, color_15_brightwhite);
 	draw_line(44, 276, 26, halign_center, "ENTER: ACCEPT   ESC: CANCEL", color_7_lightgray);
-	*drawn_rect = box;
+	*drawn_rect = area;
 }
 
 bool net_browser_is_shown(void) {
