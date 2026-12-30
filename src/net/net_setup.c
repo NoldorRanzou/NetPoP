@@ -13,7 +13,7 @@ This file is part of NetPoP, based on SDLPoP (GPL v3 or later).
 #include "net_rooms.h"
 
 typedef enum item_type {
-	ITEM_MODE, ITEM_NAME, ITEM_PUBLIC, ITEM_SPECTATORS, ITEM_VOTES, ITEM_DEMOS, ITEM_MAP,
+	ITEM_MODE, ITEM_NAME, ITEM_PUBLIC, ITEM_PLAYERS, ITEM_SPECTATORS, ITEM_VOTES, ITEM_DEMOS, ITEM_MAP,
 	ITEM_KILLS, ITEM_MINUTES, ITEM_HEALTH, ITEM_RESPAWN, ITEM_SHIELD, ITEM_POTIONS, ITEM_POTION_TIME, ITEM_SUICIDE, ITEM_UNARMED,
 	ITEM_COUNT
 } item_type;
@@ -32,6 +32,7 @@ static const struct {
 	[ITEM_MODE]        = {.label = "MODE"},
 	[ITEM_NAME]        = {.label = "NAME OF THE ROOM"},
 	[ITEM_PUBLIC]      = {"SHOW IN THE LIST", "No: the others need the address to enter.", KIND_YES_NO, &net_config.is_public},
+	[ITEM_PLAYERS]     = {.label = "MAXIMUM PLAYERS", .help = "When the room is full, the others can only watch."},
 	[ITEM_SPECTATORS]  = {.label = "SPECTATORS", .help = "How many people can watch without playing."},
 	[ITEM_VOTES]       = {"VOTES", "The players can vote in the chat. !help shows how.", KIND_YES_NO, &net_config.votes, .in_room = true},
 	[ITEM_DEMOS]       = {.label = "RECORDING", .help = "The players may record the matches.", .in_room = true},
@@ -68,6 +69,10 @@ static void select_item(int step) {
 	int item = selected;
 	do item += step; while (item >= 0 && item < ITEM_COUNT && !is_visible(item));
 	if (item >= 0 && item < ITEM_COUNT) selected = item;
+}
+
+static int get_max_players(void) {
+	return MIN(net_config.max_players, net_get_mode_max_players(mode));
 }
 
 // How many choices there are for the map.
@@ -110,6 +115,9 @@ static void change(int step) {
 		case ITEM_MODE:
 			mode = cycle(mode, step, NET_ROOM_MODE_TEAMS + 1);
 			map = net_game_find_maps_for_room(mode);
+			break;
+		case ITEM_PLAYERS:
+			net_config.max_players = MAX(2, MIN(get_max_players() + step, net_get_mode_max_players(mode)));
 			break;
 		case ITEM_SPECTATORS: {
 			int count = net_config.allow_spectators ? net_config.max_spectators : 0;
@@ -205,6 +213,7 @@ static void get_text(int item, char* text, int size) {
 		case ITEM_DEMOS:      snprintf(text, size, "%s", net_demo_enabled ? "YES" : "NO"); break;
 		case ITEM_MAP:        get_map_text(text, size); break;
 		case ITEM_POTIONS:    snprintf(text, size, "%s", potions[net_config.match.potions]); break;
+		case ITEM_PLAYERS:    snprintf(text, size, "%d", get_max_players()); break;
 		case ITEM_SPECTATORS:
 			if (net_config.allow_spectators && net_config.max_spectators > 0) snprintf(text, size, "UP TO %d", net_config.max_spectators);
 			else snprintf(text, size, "NO");
@@ -237,13 +246,16 @@ static const char* get_help(void) {
 void net_setup_draw(void) {
 	char text[96], value[80];
 	net_browser_draw_line(8, 312, 5, halign_center, is_in_room ? "OPTIONS OF THE NEXT MATCH" : "NEW ROOM", color_14_brightyellow);
-	int y = 18;
+	int y = 16;
+	int count = 0;
+	for (int item = 0; item < ITEM_COUNT; ++item) count += is_visible(item);
+	int height = count > 16 ? 9 : 10;
 	for (int item = 0; item < ITEM_COUNT; ++item) {
 		if (!is_visible(item)) continue;
 		bool is_selected = item == selected;
 		int color = is_selected ? color_15_brightwhite : color_7_lightgray;
 		if (is_selected) {
-			rect_type bar = {(short)(y - 1), 4, (short)(y + 9), 316};
+			rect_type bar = {(short)(y - 1), 4, (short)(y + height - 1), 316};
 			draw_rect_with_alpha(&bar, color_1_blue, 255);
 		}
 		const char* label = item != ITEM_MAP ? items[item].label : is_in_room ? "NEXT MAP" : is_deathmatch() ? "MAP" : "LEVELS";
@@ -251,7 +263,7 @@ void net_setup_draw(void) {
 		get_text(item, value, sizeof(value));
 		snprintf(text, sizeof(text), is_selected ? "< %s >" : "%s", value);
 		net_browser_draw_line(item == ITEM_MAP || item == ITEM_NAME ? 116 : 190, 310, y, halign_right, text, color);
-		y += 10;
+		y += height;
 	}
 	net_browser_draw_line(8, 312, 180, halign_center, get_help(), color_11_brightcyan);
 	const char* footer = is_in_room ? (net_pad_is_used() ? "LEFT, RIGHT: CHANGE   A: ACCEPT" : "LEFT, RIGHT: CHANGE   ENTER: ACCEPT")

@@ -186,7 +186,8 @@ bool net_has_spectators(void);
 // How many people play or watch now, and how many can. These include the local player, but not a dedicated server.
 int net_count_players(void);
 int net_count_spectators(void);
-int net_get_max_players(void);
+int net_get_max_players(void); // chosen by the host
+int net_get_mode_max_players(int mode); // the most that a mode allows
 // Host: returns true if all the players have finished the whole game (race).
 bool net_have_all_finished(void);
 int net_get_max_spectators(void); // chosen by the host. 0 = watching is not allowed

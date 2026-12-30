@@ -82,6 +82,7 @@ OPTIONS
 -update 0|1               automatic updates (1)
 -demos 0|1                the players may record the matches (1)
 -votes 0|1                votes in the chat (1)
+-maxplayers 2 to 8        how many can play, up to 4 in co-op. The next ones watch (8)
 -allowspec 0|1            allow people to watch (1)
 -maxspec 0 to 4           how many (4)
 -video 1  -audio 1        show the match, following the players (for streaming)

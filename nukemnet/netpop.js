@@ -97,6 +97,8 @@ module.exports = function () {
                     value: c => ['-public', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},
 
                 // The host's choice. Those left empty use NetPoP's default value.
+                maxplayers: number(29.5, '-maxplayers', 'Max Players', 2, mode === 'coop' ? 4 : 8, 1,
+                    `How many people can play at the same time. When the room is full, the others can only watch. Default: ${mode === 'coop' ? 4 : 8}`),
                 allowspec: {order: 30, modeSupport: multi, type: 'choice', for: 'host-only-shared', label: 'Allow Spectators', optional: true,
                     description: 'People can watch the game without playing. Default: on',
                     value: c => ['-allowspec', c.value], choices: [{label: 'On', value: '1'}, {label: 'Off', value: '0'}]},

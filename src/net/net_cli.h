@@ -89,6 +89,7 @@ typedef struct net_config_type {
 	char map_list[NET_MAP_LIST_SIZE];       // "maps" in netpop.cfg, only for the dedicated server
 	int arena;            // -arena: which sample arena is used in deathmatch without -levelset. 1 = big, 2 = small
 	int teams;            // -teams: 1 = red against blue. Only in deathmatch
+	int max_players;      // -maxplayers: how many can play. In co-op, never more than 4
 	int allow_spectators; // -allowspec: 0 = nobody can watch
 	int max_spectators;   // -maxspec
 	net_match_type match;

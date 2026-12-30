@@ -40,8 +40,8 @@ netpop.cfg, next to NetPoP.exe. You can create it with Notepad:
 To create a room that people can enter from the Internet, your router must send
 UDP port 27015 to your PC ("port forwarding").
 
-Creating a room (C) shows all its options: mode, name, map, recording, spectators and the
-rules of deathmatch. Up and down choose one, left and right change it, ENTER creates the room.
+Creating a room (C) shows all its options: mode, name, map, recording, players, spectators
+and the rules of deathmatch. Up and down choose one, left and right change it, ENTER creates the room.
 
 Then you are in the lobby, with the list of players. When everybody is in, the host presses
 ENTER to start. More players can join later. The other keys of the lobby:
@@ -255,6 +255,7 @@ For whoever creates the room:
 -public 0|1               show the room in the lists (1)
 -demos 0|1                the players may record the matches (1)
 -votes 0|1                the players can vote with commands in the chat (1)
+-maxplayers 2 to 8        how many can play, up to 4 in co-op. The next ones watch (8)
 -allowspec 0|1            allow people to watch (1)
 -maxspec 0 to 4           how many (4)
 

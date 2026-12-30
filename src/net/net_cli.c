@@ -15,6 +15,7 @@ net_config_type net_config = {
 	.room_name = "NetPoP room",
 	.master = NET_DEFAULT_MASTER,
 	.min_players = 1,
+	.max_players = 8,
 	.arena = 1,
 	.updates = 1,
 	.demos = 1,
@@ -49,6 +50,7 @@ static const struct {
 	{"-suicide",    &net_config.match.suicide,     0,   1},
 	{"-unarmed",    &net_config.match.unarmed,     0,   1},
 	// The rest are not rules of the match:
+	{"-maxplayers", &net_config.max_players,       2,   8},
 	{"-allowspec",  &net_config.allow_spectators,  0,   1},
 	{"-maxspec",    &net_config.max_spectators,    0,   4},
 	{"-video",      &net_config.video,             0,   1},
@@ -61,7 +63,7 @@ static const struct {
 	{"-demos",      &net_config.demos,             0,   1},
 	{"-votes",      &net_config.votes,             0,   1},
 };
-#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 11)
+#define MATCH_RULE_COUNT (MATCH_NUMBER_COUNT - 12)
 #define MATCH_NUMBER_COUNT ((int)(sizeof(match_numbers) / sizeof(match_numbers[0])))
 
 // In the order of net_potions_type.

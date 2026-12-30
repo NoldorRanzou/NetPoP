@@ -131,6 +131,7 @@ static int place_count = 0;
 
 static net_game_mode_type game_mode = NET_GAME_RACE;
 static int max_spectators = 0;
+static int max_players = 0; // 0 = as many as the mode allows
 static bool has_teams = false;
 static uint64_t my_options = 0, room_options = 0;
 static net_notice_type notices[32];
@@ -180,8 +181,13 @@ static enet_uint32 get_match_time(void) {
 	return demo.active ? demo.clock : enet_time_get();
 }
 
+int net_get_mode_max_players(int mode) {
+	return mode == NET_GAME_COOP ? NET_MAX_COOP_PLAYERS : NET_MAX_PLAYING;
+}
+
 int net_get_max_players(void) {
-	return game_mode == NET_GAME_COOP ? NET_MAX_COOP_PLAYERS : NET_MAX_PLAYING;
+	int most = net_get_mode_max_players(game_mode);
+	return max_players > 0 && max_players < most ? max_players : most;
 }
 
 // ---- Status messages ----
@@ -805,7 +811,8 @@ static void put_welcome(buffer_type* b, int id) {
 	put_u8(b, PKT_WELCOME);
 	put_u8(b, (uint8_t)id);
 	put_u8(b, (uint8_t)game_mode);
-	put_u8(b, (uint8_t)max_spectators);
+	// Both in one byte, so that version 1.0 can enter too. 0 players = as many as the mode allows.
+	put_u8(b, (uint8_t)(max_spectators | (max_players << 4)));
 	put_u8(b, (uint8_t)server_kind);
 	put_u8(b, has_teams);
 	put_options(b, room_options);
@@ -1115,7 +1122,8 @@ static void client_receive(buffer_type* in) {
 		map_name[0] = next_map[0] = '\0';
 		my_id = id;
 		game_mode = (net_game_mode_type)mode;
-		max_spectators = new_max;
+		max_spectators = new_max & 15;
+		max_players = new_max >> 4;
 		server_kind = new_kind;
 		has_teams = new_teams;
 		room_options = new_options;
@@ -1542,6 +1550,7 @@ bool net_start(const net_levels_type* levels, char* error, int error_size) {
 		my_id = 0;
 		game_mode = net_config.game_mode;
 		max_spectators = net_config.allow_spectators ? net_config.max_spectators : 0;
+		max_players = net_config.max_players < net_get_mode_max_players(game_mode) ? net_config.max_players : 0;
 		has_teams = net_config.teams && game_mode == NET_GAME_DEATHMATCH;
 		room_options = my_options;
 		players[0].active = true;
